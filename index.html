@@ -325,7 +325,7 @@ async function work(it){
     const accs=S.setup.accounts||[];
     it.data={lieferant:d.lieferant||'',datum:d.datum||'',beschreibung:d.beschreibung||'',zahlungsart:(d.zahlungsart==='karte'||d.zahlungsart==='twint')?d.zahlungsart:'bar',bankId:String(((d.zahlungsart==='karte'||d.zahlungsart==='twint')?S.settings.bankId:S.settings.cashId)||''),aiMs:d.aiMs,contactMs:d.contactMs,
       konto:(d.learned&&accs.some(a=>a.no===String(d.konto)))?String(d.konto):(accs.some(a=>a.no==='4200')?'4200':(accs.some(a=>a.no===String(d.konto))?String(d.konto):(accs[0]?accs[0].no:''))),learned:!!d.learned,total,lines,contact:d.contact||null};
-    it.ms.total=performance.now()-it.t0;it.status='edit';
+    it.ms.total=performance.now()-it.t0;it.status=d.duplicate?'dup':'edit';if(d.duplicate)it.dupMsg=d.duplicate;
   }catch(e){it.status='error';it.err=e.message||'Fehler beim Auslesen'}
   draw(it);stats();
   if(it.auto&&it.status==='edit'&&it.data.konto&&it.data.lines.some(l=>Number(l.brutto)>0))saveItem(it,false);
