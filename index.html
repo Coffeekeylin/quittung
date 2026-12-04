@@ -19,10 +19,10 @@ html,body{margin:0;height:100%;background:#000;color:#fff;font:16px/1.4 -apple-s
 #flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .25s}
 #top{position:fixed;left:0;right:0;top:0;padding:calc(env(safe-area-inset-top) + 8px) 12px 8px;background:linear-gradient(#000c,#0000)}
 #hint{font-size:17px;font-weight:600;text-align:center;text-shadow:0 1px 3px #000}
-#queue{margin-top:6px;display:flex;flex-direction:column;gap:4px;max-height:30vh;overflow:auto}
-.q{background:#000a;border-radius:10px;padding:6px 10px;font-size:14px;display:flex;gap:8px;align-items:flex-start}
+#queue{margin-top:6px;display:flex;flex-direction:column;gap:4px;max-height:20vh;overflow:hidden}
+.q{background:#000b;border-radius:10px;padding:4px 10px;font-size:13px;display:flex;gap:8px;align-items:flex-start;white-space:nowrap;overflow:hidden}
+.q span{overflow:hidden;text-overflow:ellipsis}
 .q b{flex:none}.q.ok{color:#7dffa0}.q.err{color:#ff8a80}.q.run{color:#ffe27a}
-.q span{overflow-wrap:anywhere}
 #bot{position:fixed;left:0;right:0;bottom:0;padding:10px 12px calc(env(safe-area-inset-bottom) + 14px);background:linear-gradient(#0000,#000c)}
 #pages{display:flex;gap:6px;overflow-x:auto;margin-bottom:10px;min-height:0}
 #pages img{height:70px;border-radius:6px;border:2px solid #fff}
@@ -125,6 +125,20 @@ function warp(sd, sw, sh, q, ow, oh) {
 }
 const dist = (p, r) => Math.hypot(p[0] - r[0], p[1] - r[1]);
 const quadSize = q => [(dist(q[0], q[1]) + dist(q[3], q[2])) / 2, (dist(q[0], q[3]) + dist(q[1], q[2])) / 2];
+function validQuad(q, w, h) {
+  if (!q || q.length !== 4 || q.some(p => !p || !isFinite(p[0]) || !isFinite(p[1]))) return false;
+  let sign = 0;
+  for (let i = 0; i < 4; i++) {
+    const a = q[(i + 3) % 4], b = q[i], c = q[(i + 1) % 4];
+    const v1 = [a[0] - b[0], a[1] - b[1]], v2 = [c[0] - b[0], c[1] - b[1]];
+    const cr = v1[0] * v2[1] - v1[1] * v2[0], s = Math.sign(cr);
+    if (!s || (sign && s !== sign)) return false; sign = s;            // konvex
+    const ang = Math.acos(Math.max(-1, Math.min(1, (v1[0] * v2[0] + v1[1] * v2[1]) / (Math.hypot(...v1) * Math.hypot(...v2))))) * 180 / Math.PI;
+    if (ang < 60 || ang > 120) return false;                           // fast rechtwinklig
+  }
+  const r1 = dist(q[0], q[1]) / dist(q[3], q[2]), r2 = dist(q[0], q[3]) / dist(q[1], q[2]);
+  return r1 > 0.7 && r1 < 1.43 && r2 > 0.7 && r2 < 1.43;               // Gegenseiten ähnlich lang
+}
 function polyArea(q) { let s = 0; for (let i = 0; i < 4; i++) { const [x1, y1] = q[i], [x2, y2] = q[(i + 1) % 4]; s += x1 * y2 - x2 * y1; } return Math.abs(s) / 2; }
 function sharpness(g, w, h, q) {
   let x0 = w, y0 = h, x1 = 0, y1 = 0; q.forEach(([x, y]) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); });
@@ -229,10 +243,11 @@ async function detectFrame() {
   if (scanic) {
     try { const r = await scanic.scan(small, { mode: 'detect', maxProcessingDimension: 480 });
       if (r && r.success && r.corners) { const c = r.corners; q = [c.topLeft, c.topRight, c.bottomRight, c.bottomLeft].map(p => [p.x, p.y]); } } catch (e) { q = null; }
+    if (!validQuad(q, 0, 0)) q = null;
   }
   const d = sctx.getImageData(0, 0, w, h).data, g = new Uint8Array(w * h);
   for (let i = 0; i < w * h; i++) g[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8;
-  if (!q) q = detectQuad(g, w, h);
+  if (!q) { q = detectQuad(g, w, h); if (!validQuad(q, 0, 0)) q = null; }
 
   // Prüfen: gross genug, ganz im Bild, ruhig, scharf
   let msg = 'Quittung ins Bild halten', good = false;
@@ -252,18 +267,25 @@ async function detectFrame() {
       else { good = true; msg = auto ? 'Bild wird aufgenommen' : 'Bereit – Auslöser drücken'; }
     }
   } else hist.length = 0;
-  if (!q || !good) { if (!q) hist.length = 0; }
+  // Nach einer Aufnahme erst wieder auslösen, wenn die Quittung weg war oder eine andere daliegt
+  if (lastShot) {
+    const moved = q && lastShot.every((p, i) => true) && q.reduce((a, p, i) => a + dist(p, lastShot[i]), 0) / 4 > Math.hypot(w, h) * 0.12;
+    if (!q) { goneCount++; if (goneCount >= 3) lastShot = null; }
+    else if (moved) lastShot = null;
+    else { goneCount = 0; good = false; msg = 'Erfasst ✓ – nächste Quittung hinlegen'; }
+  }
   hint.textContent = msg;
   const qv = q && q.map(([x, y]) => [x / s, y / s]);
   drawQuad(qv, good ? '#1fbf5c' : '#ffffff');
   current = good ? qv : (q ? qv : null);
   if (good && auto) capture(qv);
 }
-let current = null;
+let current = null, lastShot = null, goneCount = 0;
 
 /* ===== Aufnehmen ===== */
 async function capture(qv) {
   if (paused) return; paused = true;
+  if (qv) { const s0 = 480 / Math.max(video.videoWidth, video.videoHeight); lastShot = qv.map(([x, y]) => [x * s0, y * s0]); goneCount = 0; }
   $('flash').style.opacity = '1'; setTimeout(() => $('flash').style.opacity = '0', 120);
   hint.textContent = 'Aufgenommen ✓';
   const vw = video.videoWidth, vh = video.videoHeight, S = Math.min(1, 3000 / Math.max(vw, vh));
@@ -304,7 +326,7 @@ function resume() { paused = false; hist.length = 0; hint.textContent = 'Quittun
 $('shutter').onclick = () => { if (!paused) capture(current); };
 $('btnAuto').onclick = () => setAuto(!auto);
 $('btnMore').onclick = () => { stopCd(); $('rowPages').classList.add('hide'); $('rowScan').classList.remove('hide'); resume(); hint.textContent = 'Nächste Seite ins Bild halten'; };
-$('btnRedo').onclick = () => { stopCd(); const p = pages.pop(); if (p) URL.revokeObjectURL(p.thumb); showPages(); if (!pages.length) resume(); else $('btnMore').onclick(); };
+$('btnRedo').onclick = () => { stopCd(); lastShot = null; const p = pages.pop(); if (p) URL.revokeObjectURL(p.thumb); showPages(); if (!pages.length) resume(); else $('btnMore').onclick(); };
 $('btnSend').onclick = () => { stopCd(); send(); };
 
 /* ===== Senden (im Hintergrund, nächste Quittung sofort möglich) ===== */
@@ -313,6 +335,7 @@ async function send() {
   const job = pages; pages = []; showPages(); resume();
   const el = document.createElement('div'); el.className = 'q run'; el.innerHTML = '<b>⏳</b><span>Wird gelesen und gebucht …</span>';
   $('queue').prepend(el);
+  while ($('queue').children.length > 3) $('queue').lastChild.remove();
   const setEl = (cls, icon, text) => { el.className = 'q ' + cls; el.innerHTML = ''; const b = document.createElement('b'); b.textContent = icon; const s = document.createElement('span'); s.textContent = text; el.append(b, s); };
   try {
     const pdf = await makePdf(job.map(p => p.archive));
@@ -327,7 +350,7 @@ async function send() {
     else { setEl('err', '✗', txt || 'Keine Antwort'); if (/Schlüssel/.test(txt)) openSetup(); }
   } catch (e) { setEl('err', '✗', 'Keine Verbindung – bitte nochmals scannen. (' + e.message + ')'); }
   job.forEach(p => URL.revokeObjectURL(p.thumb));
-  setTimeout(() => { if (el.classList.contains('ok')) el.remove(); }, 15000);
+  setTimeout(() => el.remove(), el.classList.contains('ok') ? 8000 : 6000);
 }
 
 /* ===== Einrichtung ===== */
