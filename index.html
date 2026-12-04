@@ -158,8 +158,10 @@ function fillSettings(){
   $('sLinks').innerHTML=(L.archive?`<a href="${esc(L.archive)}" target="_blank" rel="noopener">Belegarchiv im Drive öffnen</a>`:'Das Archiv wird beim ersten Speichern angelegt.')+(L.log?` · <a href="${esc(L.log)}" target="_blank" rel="noopener">Protokoll öffnen</a>`:'');
 }
 async function start(){
-  try{S=await run('getStart')}catch(e){$('note').textContent='Start fehlgeschlagen: '+e.message;return}
-  note();fillSettings();
+  let err=null;
+  for(let a=0;a<3;a++){try{S=await run('getStart');err=null;break}catch(e){err=e;await new Promise(r=>setTimeout(r,1500*(a+1)))}}
+  if(err){$('note').textContent='Einstellungen und Konten konnten nicht geladen werden ('+err.message+'). Bitte App neu laden.';return false}
+  note();fillSettings();items.forEach(i=>{if(i.status==='edit')draw(i)});return true;
 }
 $('gear').addEventListener('click',()=>{$('settings').classList.toggle('open');if($('settings').classList.contains('open'))$('settings').scrollIntoView({behavior:'smooth'})});
 $('sSave').addEventListener('click',async e=>{
@@ -314,6 +316,7 @@ async function work(it){
     it.url=URL.createObjectURL(smalls[0]);it.kb=arch.size/1024;
     const sb=[];for(const s of smalls)sb.push(await b64(s));it.smallB64=sb.length>1?sb:sb[0];it.archB64=await b64(arch);
     it.ms.shrink=performance.now()-it.t0;it.status='read';draw(it);
+    if(!(S.setup.accounts||[]).length)await start();
     const d=await run('readReceipt',it.smallB64);
     const total=d.total==null?null:Number(d.total);
     let lines=(d.mwst||[]).filter(m=>m&&Number(m.brutto)>0).map(m=>({satz:Number(m.satz),brutto:Number(m.brutto),taxId:matchTax(m.satz)}));
@@ -375,7 +378,7 @@ function card(it){
    <div class="w"><label class="l" for="k${it.id}">Aufwandkonto</label><select class="i" id="k${it.id}" data-k="konto">${opts(accs,d.konto)}</select>${d.learned?'<div class="small good">Vom letzten Mal für diesen Lieferanten übernommen</div>':''}</div>
    <div class="w"><label class="l">Beträge inkl. MWST${d.lines.length>1?' – wird in '+d.lines.length+' Ausgaben aufgeteilt':''}</label>
    ${d.lines.map((l,i)=>`<div class="line"><select class="i" data-line="${i}" data-f="taxId" aria-label="MWST-Satz">${opts(taxes,l.taxId)}</select><input class="i num" inputmode="decimal" data-line="${i}" data-f="brutto" aria-label="Betrag" value="${l.brutto==null?'':Number(l.brutto).toFixed(2)}"><button class="x" data-a="rmline" data-line="${i}" aria-label="Zeile entfernen"${d.lines.length<2?' disabled':''}>×</button></div>`).join('')}
-   ${S.settings.noVat?'':'<button class="btn" data-a="addline" style="flex:none">+ weiterer MWST-Satz</button>'}
+   ${accs.length?'':'<div class="small bad">Konten aus bexio fehlen – bitte App neu laden.</div>'}
    ${mismatch?`<div class="small bad">Summe ${esc(chf(sum))} weicht vom Quittungstotal ${esc(chf(d.total))} ab.</div>`:''}</div>
   </div>`;
   if(it.status==='dup')h+=`<div class="dup">${esc(it.dupMsg)}</div><div class="acts"><button class="btn go" data-a="force">Trotzdem speichern</button><button class="btn" data-a="del">Verwerfen</button></div>`;
