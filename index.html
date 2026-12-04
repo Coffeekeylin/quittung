@@ -112,7 +112,6 @@ header.band{padding-top:calc(env(safe-area-inset-top) + clamp(20px,4vw,48px))}
   <label class="chk"><input type="checkbox" id="sNoVat"> Saldo-/Pauschalsteuersatz: immer ohne Vorsteuer buchen (V00)</label>
   <div class="acts"><button class="btn go" id="sSave2">Speichern</button></div>
   <label class="chk"><input type="checkbox" id="sAuto"> Nach dem Scan automatisch in bexio speichern (sonst erst prüfen)</label>
-  <label class="chk"><input type="checkbox" id="sMulti"> Beim Scannen immer auf weitere Seiten warten (A4-Rechnungen)</label>
   <div class="row" style="margin-top:18px"><label class="l" for="sScan">Zugangsschlüssel (für weitere Geräte, z. B. das iPhone deiner Frau)</label><input class="i" id="sScan" readonly><div class="acts"><button class="btn" id="sScanCopy">Kopieren</button></div></div>
   <p style="margin-top:18px" id="sLinks"></p>
 </div></div></section>
@@ -120,7 +119,7 @@ header.band{padding-top:calc(env(safe-area-inset-top) + clamp(20px,4vw,48px))}
 <div class="multibar" id="multibar" aria-live="polite"><div class="mthumbs" id="mthumbs"></div><div class="mtext" id="mtext"></div><label class="btn madd">+ Seite fotografieren<input id="multi2" type="file" accept="image/*" capture="environment"></label><button class="btn go" id="mtake">Übernehmen</button><button class="btn" id="mdrop">Verwerfen</button></div>
 <div id="tokset"><h1>Scan &amp; Lay</h1><p>Einmal pro Gerät: Füge den <b>Zugangsschlüssel</b> ein. Du findest ihn in Scan &amp; Lay unter <b>Einstellungen › Zugangsschlüssel</b> (auf einem Gerät, das schon eingerichtet ist), bzw. es ist derselbe wie der frühere «Schlüssel für den iPhone-Kurzbefehl».</p><input id="tokIn" placeholder="Schlüssel einfügen" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn go" id="tokSave" style="max-width:520px;width:100%">Speichern</button><p class="small" id="tokErr"></p></div>
 <main class="band"><div class="wrap"><div class="grid" id="grid">
-  <p class="empty" id="empty">Noch keine Quittung. Tippe oben auf <strong>Quittung scannen</strong>. Die Kamera löst automatisch aus, sobald die Quittung gut im Bild ist. Bei A4-Rechnungen nach dem ersten Foto auf <strong>+ Seite</strong> tippen.</p>
+  <p class="empty" id="empty">Noch keine Quittung. Tippe oben auf <strong>Quittung scannen</strong>. Die Kamera löst automatisch aus, sobald die Quittung gut im Bild ist. Mehrere Seiten (A4) einfach nacheinander hinlegen, dann <strong>Übernehmen</strong>.</p>
 </div></div></main>
 
 <script>
@@ -154,7 +153,7 @@ function fillSettings(){
   const banks=(S.setup.banks||[]);
   const o=v=>'<option value="">– keins –</option>'+banks.map(b=>`<option value="${esc(b.id)}"${String(b.id)===String(v)?' selected':''}>${esc(b.name+(b.no?' · '+b.no:''))}</option>`).join('');
   $('sCash').innerHTML=o(s.cashId);$('sBank').innerHTML=o(s.bankId);
-  $('sGray').checked=!!s.gray;$('sAuto').checked=LS.get('autosave','1')==='1';$('sMulti').checked=LS.get('multi','0')==='1';$('sScan').value=s.scanToken||'';$('sNoVat').checked=!!s.noVat;
+  $('sGray').checked=!!s.gray;$('sAuto').checked=LS.get('autosave','0')==='1';$('sScan').value=s.scanToken||'';$('sNoVat').checked=!!s.noVat;
   const L=s.links||{};
   $('sLinks').innerHTML=(L.archive?`<a href="${esc(L.archive)}" target="_blank" rel="noopener">Belegarchiv im Drive öffnen</a>`:'Das Archiv wird beim ersten Speichern angelegt.')+(L.log?` · <a href="${esc(L.log)}" target="_blank" rel="noopener">Protokoll öffnen</a>`:'');
 }
@@ -176,7 +175,7 @@ $('sTest').addEventListener('click',async()=>{
   catch(e){$('sTestInfo').innerHTML='<span class="bad">'+esc(e.message)+'</span>'}});
 $('sScanCopy').addEventListener('click',async e=>{try{await navigator.clipboard.writeText($('sScan').value);e.target.textContent='Kopiert'}catch(err){$('sScan').select();e.target.textContent='Markiert – bitte kopieren'}setTimeout(()=>e.target.textContent='Kopieren',2000)});
 $('sSave2').addEventListener('click',async e=>{
-  LS.set('autosave',$('sAuto').checked?'1':'0');LS.set('multi',$('sMulti').checked?'1':'0');
+  LS.set('autosave',$('sAuto').checked?'1':'0');
   try{S.settings=await run('saveSettings',{cashId:$('sCash').value,bankId:$('sBank').value,gray:$('sGray').checked,noVat:$('sNoVat').checked});fillSettings();e.target.textContent='Gespeichert';setTimeout(()=>{$('settings').classList.remove('open');window.scrollTo({top:0,behavior:'smooth'})},600)}
   catch(err){e.target.textContent='Fehler: '+err.message}
   setTimeout(()=>e.target.textContent='Speichern',2000)});
@@ -424,7 +423,7 @@ function stLine(it){const d=it.data||{},sum=d.lines?d.lines.reduce((a,l)=>a+(Num
   if(it.status==='dup')return{cls:'err',icon:'⚠︎',text:'Schon erfasst: '+nm+' · '+chf(sum)};
   if(it.status==='edit')return{cls:'edit',icon:'✎',text:nm+' · '+chf(sum)+' · bitte prüfen'};
   return{cls:'err',icon:'✗',text:it.err||'Fehler'}}
-window.SL={addPages(canvases){const it={id:++seq,status:'shrink',t0:performance.now(),canvases,ms:{},auto:LS.get('autosave','1')==='1'};items.unshift(it);queue.push(it);draw(it);$('empty')?.remove();pump()},
+window.SL={addPages(canvases){const it={id:++seq,status:'shrink',t0:performance.now(),canvases,ms:{},auto:LS.get('autosave','0')==='1'};items.unshift(it);queue.push(it);draw(it);$('empty')?.remove();pump();window.scrollTo({top:0})},
   recent(){return items.slice(0,3).map(stLine)},savedCount(){return savedN}};
 window.SLimg={detectQuad,warp,quadSize};
 $('scanBtn').addEventListener('click',()=>{if(!TOK()){showTok();return}window.SLscan&&SLscan.open()});
@@ -443,6 +442,9 @@ if(TOK())start();else showTok();
 #scan .flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .25s}
 #scan .top{position:absolute;left:0;right:0;top:0;padding:calc(env(safe-area-inset-top) + 10px) 12px 10px;background:linear-gradient(#000c,#0000)}
 #scan .top{display:block}
+#scan .tbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+#scan button.pill{min-height:38px;padding:6px 14px;border-radius:19px;font-size:15px;background:#0008}
+#scan button.pill.on{background:#1fbf5cdd}
 #scan .hint{font-size:17px;font-weight:600;text-align:center;text-shadow:0 1px 3px #000;height:2.8em;line-height:1.4em;display:flex;align-items:center;justify-content:center;overflow:hidden}
 #scan .queue{margin-top:6px;display:flex;flex-direction:column;gap:4px}
 #scan .q{background:#000b;border-radius:10px;padding:4px 10px;font-size:13px;display:flex;gap:8px;white-space:nowrap;overflow:hidden}
@@ -466,17 +468,14 @@ if(TOK())start();else showTok();
 <canvas class="ov" id="scOv"></canvas>
 <div class="flash" id="scFlash"></div>
 <div class="done" id="scDone">✓</div>
-<div class="top"><div class="hint" id="scHint">Kamera wird gestartet …</div><div class="queue" id="scQueue"></div></div>
+<div class="top"><div class="tbar"><button class="pill" id="scAuto" type="button">Auto an</button><button class="pill" id="scClose" type="button" aria-label="Scanner schliessen">✕</button></div><div class="hint" id="scHint">Kamera wird gestartet …</div><div class="queue" id="scQueue"></div></div>
 <div class="bot">
   <div class="pages" id="scPages"></div>
   <div class="row" id="scRowScan">
-    <button id="scClose" type="button">Fertig</button>
-    <button class="shutter auto" id="scShutter" type="button" aria-label="Foto aufnehmen"></button>
-    <button id="scAuto" type="button">Auto an</button>
+    <button class="shutter" id="scShutter" type="button" aria-label="Foto aufnehmen"></button>
   </div>
   <div class="row hide" id="scRowPages">
-    <button id="scMore" type="button">+ Seite</button>
-    <button id="scRedo" type="button">Nochmals</button>
+    <button id="scRedo" type="button">Letzte löschen</button>
     <button class="main" id="scSend" type="button">Übernehmen</button>
   </div>
 </div>
@@ -525,7 +524,7 @@ let auto = store.get('auto', '1') === '1', pages = [], paused = true, busy = fal
 let current = null, lastShot = null, goneCount = 0, firstSeen = 0, cd = null, shown = null, shownColor = '#ffffff', lostAt = 0;
 const hist = [], rawHist = [];
 const small = document.createElement('canvas'), sctx = small.getContext('2d', { willReadFrequently: true });
-function setAuto(v) { auto = v; store.set('auto', v ? '1' : '0'); $s('scAuto').textContent = v ? 'Auto an' : 'Auto aus'; $s('scShutter').classList.toggle('auto', v); }
+function setAuto(v) { auto = v; store.set('auto', v ? '1' : '0'); $s('scAuto').textContent = v ? 'Auto an' : 'Auto aus'; $s('scAuto').classList.toggle('on', v); $s('scRowScan').classList.toggle('hide', v); }
 setAuto(auto);
 
 async function open() {
@@ -544,7 +543,7 @@ async function open() {
   }
 }
 function close() {
-  stopCd(); if (pages.length) finish();
+  stopCd(); if (pages.length) { const job = pages.map(p => p.canvas); pages = []; showPages(); if (window.SL) SL.addPages(job); }
   paused = true; running = false;
   if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null;
   $s('scan').classList.remove('on'); document.documentElement.style.overflow = '';
@@ -621,7 +620,7 @@ async function detectFrame() {
     const moved = q && q.reduce((a, p, i) => a + dist(p, lastShot[i]), 0) / 4 > Math.hypot(w, h) * 0.12;
     if (!q) { goneCount++; if (goneCount >= 3) lastShot = null; }
     else if (moved) lastShot = null;
-    else { goneCount = 0; good = false; msg = 'Erfasst ✓ – nächste Quittung hinlegen'; }
+    else { goneCount = 0; good = false; msg = pages.length ? '✓ ' + pagesHint() : 'Erfasst ✓ – nächste Quittung hinlegen'; }
   }
   hint.textContent = msg;
   const qv = q && q.map(([x, y]) => [x / s, y / s]);
@@ -651,20 +650,21 @@ async function capture(qv) {
   const th = document.createElement('canvas'), ts = 140 / out.height; th.width = Math.round(out.width * ts); th.height = 140; th.getContext('2d').drawImage(out, 0, 0, th.width, th.height);
   pages.push({ canvas: out, thumb: th.toDataURL('image/jpeg', 0.6) });
   shown = null; showPages(); drawQuad(null);
-  if (store.get('multi', '0') === '1') return;
-  let n = 2; const tick = () => { $s('scSend').textContent = 'Übernehmen (' + n + ')'; if (n-- <= 0) { finish(); return; } cd = setTimeout(tick, 1000); }; tick();
+  setTimeout(resume, 700);   // weiter scannen: nächste Seite oder Quittung wird dazugelegt
 }
-function stopCd() { if (cd) clearTimeout(cd); cd = null; $s('scSend').textContent = 'Übernehmen'; }
+function stopCd() { if (cd) clearTimeout(cd); cd = null; }
+function pagesHint() { return pages.length === 1 ? '1 Seite – nächste Seite hinlegen oder Übernehmen' : pages.length + ' Seiten – nächste Seite hinlegen oder Übernehmen'; }
 function showPages() {
   $s('scPages').innerHTML = ''; pages.forEach(p => { const i = document.createElement('img'); i.src = p.thumb; i.alt = 'Seite'; $s('scPages').appendChild(i); });
-  const has = pages.length > 0; $s('scRowPages').classList.toggle('hide', !has); $s('scRowScan').classList.toggle('hide', has);
-  if (has) hint.textContent = pages.length === 1 ? '1 Seite – weitere Seite oder übernehmen' : pages.length + ' Seiten – weitere Seite oder übernehmen';
+  const has = pages.length > 0; $s('scRowPages').classList.toggle('hide', !has);
+  $s('scSend').textContent = has ? 'Übernehmen (' + pages.length + ')' : 'Übernehmen';
+  if (has) hint.textContent = pagesHint();
 }
-function resume() { paused = !stream; hist.length = 0; if (stream) hint.textContent = 'Quittung ins Bild halten'; }
+function resume() { paused = !stream; hist.length = 0; if (stream) hint.textContent = pages.length ? pagesHint() : 'Quittung ins Bild halten'; }
 function finish() {
   stopCd(); const job = pages.map(p => p.canvas); pages = []; showPages();
   if (job.length && window.SL) SL.addPages(job);
-  resume();
+  close();
 }
 let okSeen = 0;
 function renderQueue() {
@@ -681,8 +681,7 @@ $s('scClose').onclick = close;
 $s('scErrClose').onclick = close;
 $s('scRetry').onclick = open;
 $s('scFile').onclick = () => { close(); document.getElementById('cam').click(); };
-$s('scMore').onclick = () => { stopCd(); $s('scRowPages').classList.add('hide'); $s('scRowScan').classList.remove('hide'); resume(); hint.textContent = 'Nächste Seite ins Bild halten'; };
-$s('scRedo').onclick = () => { stopCd(); lastShot = null; pages.pop(); showPages(); if (!pages.length) resume(); else $s('scMore').onclick(); };
+$s('scRedo').onclick = () => { lastShot = null; pages.pop(); showPages(); resume(); };
 $s('scSend').onclick = finish;
 document.addEventListener('visibilitychange', () => { if (!document.hidden && stream && video.paused) video.play().catch(() => {}); });
 }
