@@ -257,16 +257,22 @@ async function detectFrame() {
     if (area < 0.12) msg = 'Näher heran';
     else if (!inside) msg = 'Ganze Quittung ins Bild – etwas weiter weg';
     else {
-      const sh = sharpness(g, w, h, q);
-      hist.push({ q, sh, t: performance.now() }); while (hist.length > 8) hist.shift();
-      const diag = Math.hypot(w, h), recent = hist.filter(x => performance.now() - x.t < 1200);
-      const stable = recent.length >= 5 && recent.every(x => x.q.every((p, i) => dist(p, q[i]) < diag * 0.018));
-      const shs = recent.map(x => x.sh).sort((a, b) => a - b), med = shs[shs.length >> 1] || 0;
+      const sh = sharpness(g, w, h, q), now = performance.now();
+      if (!hist.length) firstSeen = now;
+      hist.push({ q, sh, t: now }); while (hist.length && now - hist[0].t > 1500) hist.shift();
+      // Mittlerer Rahmen der letzten 1.5 s: einzelne Ausreisser (Knick, Schatten) zählen nicht
+      const med = [0, 1, 2, 3].map(i => [0, 1].map(k => { const v = hist.map(x => x.q[i][k]).sort((a, b) => a - b); return v[v.length >> 1]; }));
+      const diag = Math.hypot(w, h), near = x => x.q.reduce((a, p, i) => a + dist(p, med[i]), 0) / 4 < diag * 0.035;
+      const inl = hist.filter(near), share = inl.length / hist.length;
+      const stable = (hist.length >= 4 && share >= 0.7) || (now - firstSeen > 2500 && hist.length >= 4 && share >= 0.5);
+      const shs = hist.map(x => x.sh).sort((a, b) => a - b), mSh = shs[shs.length >> 1] || 0;
+      q = med;
       if (!stable) msg = 'Ruhig halten …';
-      else if (sh < med * 0.8 || sh < 25) msg = 'Scharfstellen …';
+      else if (sh < mSh * 0.7) msg = 'Scharfstellen …';
       else { good = true; msg = auto ? 'Bild wird aufgenommen' : 'Bereit – Auslöser drücken'; }
     }
-  } else hist.length = 0;
+  } else { hist.length = 0; }
+  if (!q || !hist.length) firstSeen = 0;
   // Nach einer Aufnahme erst wieder auslösen, wenn die Quittung weg war oder eine andere daliegt
   if (lastShot) {
     const moved = q && lastShot.every((p, i) => true) && q.reduce((a, p, i) => a + dist(p, lastShot[i]), 0) / 4 > Math.hypot(w, h) * 0.12;
@@ -280,7 +286,7 @@ async function detectFrame() {
   current = good ? qv : (q ? qv : null);
   if (good && auto) capture(qv);
 }
-let current = null, lastShot = null, goneCount = 0;
+let current = null, lastShot = null, goneCount = 0, firstSeen = 0;
 
 /* ===== Aufnehmen ===== */
 async function capture(qv) {
