@@ -131,7 +131,7 @@ const sec=ms=>(ms/1000).toFixed(1).replace('.',',')+' s';
 const EXEC='https://script.google.com/macros/s/AKfycbwOdWeFeO8y2Z23bUeE2pZG63ewf91l8TFmiy3ddYV2FzpzxJZsqJmRhRsLjvBp-hjSNg/exec';
 const LS={get(k,d){try{const v=localStorage.getItem('sl_'+k);return v===null?d:v}catch(e){return d}},set(k,v){try{localStorage.setItem('sl_'+k,v)}catch(e){}}};
 const TOK=()=>LS.get('token','');
-const run1=async(fn,...a)=>{const r=await fetch(EXEC,{method:'POST',body:JSON.stringify({token:TOK(),action:fn,args:a}),headers:{'Content-Type':'text/plain;charset=utf-8'}});const t=await r.text();let j;try{j=JSON.parse(t)}catch(e){throw new Error(t.replace(/<[^>]+>/g,' ').trim().slice(0,200)||'Keine Antwort vom Server')}if(!j.ok){if(/Zugangsschl/.test(j.error||''))showTok(j.error);throw new Error(j.error||'Fehler')}return j.result};
+const run1=async(fn,...a)=>{const ac=new AbortController(),to=setTimeout(()=>ac.abort(),fn==='getStart'?20000:120000);let r;try{r=await fetch(EXEC,{method:'POST',body:JSON.stringify({token:TOK(),action:fn,args:a}),headers:{'Content-Type':'text/plain;charset=utf-8'},signal:ac.signal})}catch(e){throw new Error(e.name==='AbortError'?'Zeitüberschreitung – keine Antwort vom Server':e.message)}finally{clearTimeout(to)}const t=await r.text();let j;try{j=JSON.parse(t)}catch(e){throw new Error(t.replace(/<[^>]+>/g,' ').trim().slice(0,200)||'Keine Antwort vom Server')}if(!j.ok){if(/Zugangsschl/.test(j.error||''))showTok(j.error);throw new Error(j.error||'Fehler')}return j.result};
 const run=async(fn,...a)=>{try{return await run1(fn,...a)}catch(e){if(!/NetworkError|HTTP 0|network|Failed to fetch|Load failed|Keine Antwort/i.test(e.message))throw e;await new Promise(r=>setTimeout(r,1500));return run1(fn,...a)}};
 const PAY=[['bar','Bar'],['karte','Karte'],['twint','TWINT'],['unbekannt','Unbekannt']];
 const bankList=()=>(S.setup.banks||[]).map(b=>[String(b.id),b.name]);
@@ -357,7 +357,7 @@ function stats(){
 const opts=(list,v)=>list.map(([k,l])=>`<option value="${esc(k)}"${String(k)===String(v)?' selected':''}>${esc(l)}</option>`).join('');
 function card(it){
   const head=`<div class="top"><img class="thumb" src="${esc(it.url||'')}" alt="Quittung"><div style="flex:1">`;
-  if(it.status==='shrink'||it.status==='read')return head+`<div class="state"><strong>${it.status==='shrink'?'Bild wird verkleinert …':'KI liest die Quittung …'}</strong></div>${it.kb?`<div class="state">Archivbild ${Math.round(it.kb)} KB</div>`:''}<div class="bar"><i></i></div></div></div>`;
+  if(it.status==='shrink'||it.status==='read')return head+`<div class="state"><strong>${it.status==='shrink'?'Bild wird verkleinert …':'KI liest die Quittung …'}</strong></div>${it.kb?`<div class="state">Archivbild ${Math.round(it.kb)} KB</div>`:''}<div class="bar"><i></i></div></div></div><div class="acts"><button class="btn" data-a="del">Abbrechen</button></div>`;
   if(it.status==='error'&&!it.data)return head+`<div class="err">${esc(it.err)}</div></div></div><div class="acts"><button class="btn" data-a="retry">Nochmals versuchen</button><button class="btn" data-a="del">Entfernen</button></div>`;
   const d=it.data,sum=d.lines.reduce((s,l)=>s+(Number(l.brutto)||0),0);
   let h=head+`<div class="amt">${esc(chf(sum))}</div><div class="state"><strong>${esc(d.lieferant||'Unbekannt')}</strong></div><div class="state">${it.ms.total?'Vorschlag in '+sec(it.ms.total)+(d.aiMs!=null?' (KI '+sec(d.aiMs)+', Kontakt '+sec(d.contactMs||0)+')':'')+' · ':''}${it.pages>1?it.pages+' Seiten (PDF) · ':''}Archiv ${Math.round(it.kb)} KB</div></div></div>`;
@@ -386,6 +386,7 @@ function card(it){
   return h;
 }
 function draw(it){
+  if(it.gone||items.indexOf(it)<0){const o=document.querySelector(`[data-id="${it.id}"]`);if(o)o.remove();if(window.SLov)SLov();return}
   let el=document.querySelector(`[data-id="${it.id}"]`);
   if(!el){el=document.createElement('article');el.dataset.id=it.id;$('grid').prepend(el)}
   el.className='bon'+(it.status==='saved'?' done':'');el.innerHTML=card(it);if(window.SLov)SLov();
@@ -398,7 +399,7 @@ $('grid').addEventListener('input',e=>{const it=find(e.target);if(!it||!it.data)
     else{l.taxId=t.value;const tx=(S.setup.taxes||[]).find(x=>String(x.id)===t.value);l.satz=tx?tx.value:null}}});
 $('grid').addEventListener('change',e=>{if(e.target.dataset.f==='brutto'){const it=find(e.target);if(it)draw(it)}});
 $('grid').addEventListener('click',async e=>{const b=e.target.closest('[data-a]');if(!b)return;const it=find(b);if(!it)return;const a=b.dataset.a;
-  if(a==='del'){items.splice(items.indexOf(it),1);b.closest('[data-id]').remove();return}
+  if(a==='del'){it.gone=true;const ix=items.indexOf(it);if(ix>=0)items.splice(ix,1);const qi=queue.indexOf(it);if(qi>=0)queue.splice(qi,1);b.closest('[data-id]').remove();if(window.SLov)SLov();return}
   if(a==='findcontact'){e.preventDefault();it.searching=true;it.csq=it.csq||(it.data.lieferant||'').split(/\s+/)[0];draw(it);const inp=b.closest('[data-id]').querySelector('[data-cs]');if(inp){inp.focus();contactSearch(it)}return}
   if(a==='pickcontact'){e.preventDefault();it.data.contact={id:Number(b.dataset.cid),name:b.dataset.cname,how:'manuell'};it.searching=false;draw(it);return}
   if(a==='nocontact'){e.preventDefault();it.data.contact=null;draw(it);return}
