@@ -425,7 +425,7 @@ function stLine(it){const d=it.data||{},sum=d.lines?d.lines.reduce((a,l)=>a+(Num
   if(it.status==='edit')return{cls:'edit',icon:'✎',text:nm+' · '+chf(sum)+' · bitte prüfen'};
   return{cls:'err',icon:'✗',text:it.err||'Fehler'}}
 window.SL={addPages(canvases){const it={id:++seq,status:'shrink',t0:performance.now(),canvases,ms:{},auto:LS.get('autosave','1')==='1'};items.unshift(it);queue.push(it);draw(it);$('empty')?.remove();pump()},
-  recent(){return items.slice(0,3).map(stLine)}};
+  recent(){return items.slice(0,3).map(stLine)},savedCount(){return savedN}};
 window.SLimg={detectQuad,warp,quadSize};
 $('scanBtn').addEventListener('click',()=>{if(!TOK()){showTok();return}window.SLscan&&SLscan.open()});
 function showTok(msg){$('tokIn').value=TOK();$('tokErr').textContent=msg||'';$('tokset').classList.add('on')}
@@ -457,10 +457,14 @@ if(TOK())start();else showTok();
 #scan .shutter.auto{background:#1fbf5c}
 #scan .msg{position:absolute;inset:0;display:none;align-items:center;justify-content:center;text-align:center;padding:30px;background:#111}
 #scan .hide{display:none!important}
+#scan .done{position:absolute;left:50%;top:42%;width:150px;height:150px;margin:-75px 0 0 -75px;border-radius:50%;background:#1fbf5c;display:flex;align-items:center;justify-content:center;font-size:90px;font-weight:700;color:#fff;box-shadow:0 10px 40px #0008;opacity:0;transform:scale(.5);transition:opacity .2s,transform .25s;pointer-events:none}
+#scan .done.on{opacity:1;transform:scale(1)}
+#scan .flash{transition:opacity .4s}
 </style>
 <video id="scVideo" playsinline muted autoplay></video>
 <canvas class="ov" id="scOv"></canvas>
 <div class="flash" id="scFlash"></div>
+<div class="done" id="scDone">✓</div>
 <div class="top"><div class="hint" id="scHint">Kamera wird gestartet …</div><div class="queue" id="scQueue"></div></div>
 <div class="bot">
   <div class="pages" id="scPages"></div>
@@ -482,7 +486,15 @@ if(TOK())start();else showTok();
 const $s = id => document.getElementById(id);
 const video = $s('scVideo'), ov = $s('scOv'), octx = ov.getContext('2d'), hint = $s('scHint');
 const store = { get(k, d) { try { const v = localStorage.getItem('sl_' + k); return v === null ? d : v; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('sl_' + k, v); } catch (e) {} } };
-let scanic = null;
+let scanic = null, actx = null;
+function beep(kind) {
+  try {
+    if (!actx) return; const t = actx.currentTime;
+    const tone = (f, a, d, at) => { const o = actx.createOscillator(), g = actx.createGain(); o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0, t + at); g.gain.linearRampToValueAtTime(a, t + at + 0.01); g.gain.exponentialRampToValueAtTime(0.001, t + at + d); o.connect(g); g.connect(actx.destination); o.start(t + at); o.stop(t + at + d + 0.05); };
+    if (kind === 'shot') { tone(1400, 0.35, 0.08, 0); tone(900, 0.3, 0.12, 0.07); }
+    else { tone(880, 0.25, 0.15, 0); tone(1320, 0.25, 0.25, 0.12); }
+  } catch (e) {}
+}
 import('https://cdn.jsdelivr.net/npm/scanic@1.8.0/dist/scanic.js')
   .then(async m => { const s = new m.Scanner({ maxProcessingDimension: 480 }); await s.initialize(); scanic = s; }).catch(() => { scanic = null; });
 
@@ -509,14 +521,16 @@ function sharp(g, w, h, q) {
 }
 
 let auto = store.get('auto', '1') === '1', pages = [], paused = true, busy = false, stream = null, running = false;
-let current = null, lastShot = null, goneCount = 0, firstSeen = 0, cd = null;
-const hist = [];
+let current = null, lastShot = null, goneCount = 0, firstSeen = 0, cd = null, shown = null, shownColor = '#ffffff', lostAt = 0;
+const hist = [], rawHist = [];
 const small = document.createElement('canvas'), sctx = small.getContext('2d', { willReadFrequently: true });
 function setAuto(v) { auto = v; store.set('auto', v ? '1' : '0'); $s('scAuto').textContent = v ? 'Auto an' : 'Auto aus'; $s('scShutter').classList.toggle('auto', v); }
 setAuto(auto);
 
 async function open() {
+  try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch (e) {}
   $s('scan').classList.add('on'); document.documentElement.style.overflow = 'hidden';
+  okSeen = window.SL && SL.savedCount ? SL.savedCount() : 0;
   $s('scErr').style.display = 'none'; hint.textContent = 'Kamera wird gestartet …'; renderQueue();
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } } });
@@ -570,8 +584,19 @@ async function detectFrame() {
   const d = sctx.getImageData(0, 0, w, h).data, g = new Uint8Array(w * h);
   for (let i = 0; i < w * h; i++) g[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8;
   if (!q && window.SLimg) { q = SLimg.detectQuad(g, w, h); if (!validQuad(q)) q = null; }
+  // Nur ein Rahmen, den mehrere Bilder hintereinander bestätigen, zählt (Holzmaserung/Schatten fallen weg)
+  const now0 = performance.now(), diag0 = Math.hypot(w, h);
+  if (q) rawHist.push({ q, t: now0 });
+  while (rawHist.length && now0 - rawHist[0].t > 900) rawHist.shift();
+  let cons = null;
+  if (q && rawHist.length >= 3) {
+    const mr = [0, 1, 2, 3].map(i => [0, 1].map(k => { const v = rawHist.map(x => x.q[i][k]).sort((a, b) => a - b); return v[v.length >> 1]; }));
+    const sh0 = rawHist.filter(x => x.q.reduce((a, p, i) => a + dist(p, mr[i]), 0) / 4 < diag0 * 0.05).length / rawHist.length;
+    if (sh0 >= 0.6 && q.reduce((a, p, i) => a + dist(p, mr[i]), 0) / 4 < diag0 * 0.08) cons = mr;
+  }
   let msg = 'Quittung ins Bild halten', good = false;
-  if (q) {
+  if (cons) {
+    q = cons;
     const area = polyArea(q) / (w * h), m = 0.012 * Math.max(w, h);
     const inside = q.every(([x, y]) => x > m && y > m && x < w - m && y < h - m);
     if (area < 0.12) msg = 'Näher heran';
@@ -589,7 +614,7 @@ async function detectFrame() {
       else if (sh < mSh * 0.7) msg = 'Scharfstellen …';
       else { good = true; msg = auto ? 'Bild wird aufgenommen' : 'Bereit – Auslöser drücken'; }
     }
-  } else hist.length = 0;
+  } else { hist.length = 0; q = null; }
   if (!q || !hist.length) firstSeen = 0;
   if (lastShot) {
     const moved = q && q.reduce((a, p, i) => a + dist(p, lastShot[i]), 0) / 4 > Math.hypot(w, h) * 0.12;
@@ -599,14 +624,17 @@ async function detectFrame() {
   }
   hint.textContent = msg;
   const qv = q && q.map(([x, y]) => [x / s, y / s]);
-  drawQuad(qv, good ? '#1fbf5c' : '#ffffff');
+  if (qv) { lostAt = 0; shown = shown ? shown.map((p, i) => [p[0] + (qv[i][0] - p[0]) * 0.45, p[1] + (qv[i][1] - p[1]) * 0.45]) : qv; shownColor = good || lastShot ? '#1fbf5c' : '#ffffff'; }
+  else { if (!lostAt) lostAt = performance.now(); if (performance.now() - lostAt > 500) shown = null; }
+  drawQuad(shown, shownColor);
   current = qv;
   if (good && auto) capture(qv);
 }
 async function capture(qv) {
   if (paused) return; paused = true;
   if (qv) { const s0 = 480 / Math.max(video.videoWidth, video.videoHeight); lastShot = qv.map(([x, y]) => [x * s0, y * s0]); goneCount = 0; }
-  $s('scFlash').style.opacity = '1'; setTimeout(() => $s('scFlash').style.opacity = '0', 120);
+  beep('shot'); $s('scFlash').style.opacity = '0.9'; setTimeout(() => $s('scFlash').style.opacity = '0', 180);
+  $s('scDone').classList.add('on'); setTimeout(() => $s('scDone').classList.remove('on'), 1100);
   hint.textContent = 'Aufgenommen ✓';
   const vw = video.videoWidth, vh = video.videoHeight, S = Math.min(1, 3000 / Math.max(vw, vh)), W = Math.round(vw * S), H = Math.round(vh * S);
   const full = document.createElement('canvas'); full.width = W; full.height = H;
@@ -621,7 +649,7 @@ async function capture(qv) {
   }
   const th = document.createElement('canvas'), ts = 140 / out.height; th.width = Math.round(out.width * ts); th.height = 140; th.getContext('2d').drawImage(out, 0, 0, th.width, th.height);
   pages.push({ canvas: out, thumb: th.toDataURL('image/jpeg', 0.6) });
-  showPages(); drawQuad(null);
+  shown = null; showPages(); drawQuad(null);
   if (store.get('multi', '0') === '1') return;
   let n = 2; const tick = () => { $s('scSend').textContent = 'Übernehmen (' + n + ')'; if (n-- <= 0) { finish(); return; } cd = setTimeout(tick, 1000); }; tick();
 }
@@ -637,9 +665,11 @@ function finish() {
   if (job.length && window.SL) SL.addPages(job);
   resume();
 }
+let okSeen = 0;
 function renderQueue() {
   const box = $s('scQueue'); if (!box || !window.SL) return;
   const L = SL.recent();
+  const okNow = SL.savedCount ? SL.savedCount() : 0; if (okNow > okSeen && $s('scan').classList.contains('on')) beep('ok'); okSeen = okNow;
   box.innerHTML = '';
   L.forEach(x => { const el = document.createElement('div'); el.className = 'q ' + x.cls; const b = document.createElement('b'); b.textContent = x.icon; const s = document.createElement('span'); s.textContent = x.text; el.append(b, s); box.appendChild(el); });
 }
