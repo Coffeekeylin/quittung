@@ -644,8 +644,13 @@ async function capture(qv) {
   const full = document.createElement('canvas'); full.width = W; full.height = H;
   const fx = full.getContext('2d'); fx.drawImage(video, 0, 0, W, H);
   let out = full;
-  if (qv && window.SLimg) {
-    const Q = qv.map(([x, y]) => [x * S, y * S]), c = Q.reduce((a, p) => [a[0] + p[0] / 4, a[1] + p[1] / 4], [0, 0]);
+  // Ecken am aufgenommenen Bild nochmals genau suchen (auch wenn die Live-Erkennung nichts hatte)
+  let Qd = null;
+  try { Qd = await findOn(full, W, H); } catch (e) { Qd = null; }
+  let Qa = qv ? qv.map(([x, y]) => [x * S, y * S]) : null;
+  if (Qd && (!Qa || Qa.reduce((a, p, i) => a + dist(p, Qd[i]), 0) / 4 < Math.hypot(W, H) * 0.08)) Qa = Qd;
+  if (Qa && window.SLimg) {
+    const Q = Qa, c = Q.reduce((a, p) => [a[0] + p[0] / 4, a[1] + p[1] / 4], [0, 0]);
     const Qi = Q.map(([x, y]) => [x + (c[0] - x) * 0.01, y + (c[1] - y) * 0.006]);
     let [ow, oh] = SLimg.quadSize(Qi); const k = Math.min(1, 2200 / Math.max(ow, oh)); ow = Math.max(1, Math.round(ow * k)); oh = Math.max(1, Math.round(oh * k));
     const px = SLimg.warp(fx.getImageData(0, 0, W, H).data, W, H, Qi, ow, oh);
@@ -655,6 +660,22 @@ async function capture(qv) {
   pages.push({ canvas: out, thumb: th.toDataURL('image/jpeg', 0.6) });
   shown = null; showPages(); drawQuad(null);
   setTimeout(resume, 700);   // weiter scannen: nächste Seite oder Quittung wird dazugelegt
+}
+async function findOn(full, W, H) {
+  const s = 800 / Math.max(W, H), w = Math.round(W * s), h = Math.round(H * s);
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.drawImage(full, 0, 0, w, h);
+  let q = null;
+  if (scanic) {
+    try { const r = await scanic.scan(c, { mode: 'detect', maxProcessingDimension: 800 });
+      if (r && r.success && r.corners) { const k = r.corners; q = [k.topLeft, k.topRight, k.bottomRight, k.bottomLeft].map(p => [p.x, p.y]); } } catch (e) { q = null; }
+    if (!validQuad(q) || polyArea(q) < w * h * 0.12) q = null;
+  }
+  if (!q && window.SLimg) {
+    const d = x.getImageData(0, 0, w, h).data, g = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) g[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8;
+    q = SLimg.detectQuad(g, w, h); if (!validQuad(q) || polyArea(q) < w * h * 0.12) q = null;
+  }
+  return q && q.map(([a, b]) => [a / s, b / s]);
 }
 function stopCd() { if (cd) clearTimeout(cd); cd = null; }
 function pagesHint() { return pages.length === 1 ? '1 Seite – nächste Seite hinlegen oder Übernehmen' : pages.length + ' Seiten – nächste Seite hinlegen oder Übernehmen'; }
@@ -679,7 +700,7 @@ function renderQueue() {
   L.forEach(x => { const el = document.createElement('div'); el.className = 'q ' + x.cls; const b = document.createElement('b'); b.textContent = x.icon; const s = document.createElement('span'); s.textContent = x.text; el.append(b, s); box.appendChild(el); });
 }
 window.SLov = renderQueue;
-$s('scShutter').onclick = () => { if (!paused) capture(current); };
+$s('scShutter').onclick = () => { if (!paused) capture(current || shown); };
 $s('scAuto').onclick = () => setAuto(!auto);
 $s('scClose').onclick = close;
 $s('scErrClose').onclick = close;
