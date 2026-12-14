@@ -111,6 +111,7 @@ header.band{padding-top:calc(env(safe-area-inset-top) + clamp(20px,4vw,48px))}
   <label class="chk"><input type="checkbox" id="sGray"> Archivbild in Graustufen speichern (kleiner, für Thermobons ideal)</label>
   <label class="chk"><input type="checkbox" id="sNoVat"> Saldo-/Pauschalsteuersatz: immer ohne Vorsteuer buchen (V00)</label>
   <div class="acts"><button class="btn go" id="sSave2">Speichern</button></div>
+  <div style="margin:18px 0;padding:14px;border:1px solid #ffffff22;border-radius:12px"><div class="l" style="font-weight:600;margin-bottom:6px">ePost eArchiv (GeBüV-konform)</div><div class="small" style="margin-bottom:8px">Jeder gespeicherte Beleg wird zusätzlich ins ePost eArchiv hochgeladen. Liegt dort ein Ordner «Scan &amp; Lay», kommt er dort hinein.</div><div class="row"><label class="l" for="sEpUser">ePost-Login (E-Mail)</label><input class="i" id="sEpUser" type="email" autocomplete="off"></div><div class="row"><label class="l" for="sEpPass">ePost API-Passwort</label><input class="i" id="sEpPass" type="password" autocomplete="new-password" placeholder="nur zum Ändern ausfüllen"><div class="small" id="sEpInfo"></div></div><label class="chk"><input type="checkbox" id="sEpOn"> Belege ins eArchiv hochladen</label><div class="acts"><button class="btn go" id="sEpSave">ePost speichern</button><button class="btn" id="sEpTest">Verbindung testen</button></div></div>
   <label class="chk"><input type="checkbox" id="sAuto"> Nach dem Scan automatisch in bexio speichern (sonst erst prüfen)</label>
   <div class="row" style="margin-top:18px"><label class="l" for="sScan">Zugangsschlüssel (für weitere Geräte, z. B. das iPhone deiner Frau)</label><input class="i" id="sScan" readonly><div class="acts"><button class="btn" id="sScanCopy">Kopieren</button></div></div>
   <p style="margin-top:18px" id="sLinks"></p>
@@ -153,7 +154,7 @@ function fillSettings(){
   const banks=(S.setup.banks||[]);
   const o=v=>'<option value="">– keins –</option>'+banks.map(b=>`<option value="${esc(b.id)}"${String(b.id)===String(v)?' selected':''}>${esc(b.name+(b.no?' · '+b.no:''))}</option>`).join('');
   $('sCash').innerHTML=o(s.cashId);$('sBank').innerHTML=o(s.bankId);
-  $('sGray').checked=!!s.gray;$('sAuto').checked=LS.get('autosave','0')==='1';$('sScan').value=s.scanToken||'';$('sNoVat').checked=!!s.noVat;
+  $('sGray').checked=!!s.gray;$('sEpUser').value=s.epostUser||'';$('sEpOn').checked=!!s.epostOn;$('sEpInfo').innerHTML=s.hasEpost?'<span class="good">Passwort eingetragen</span>':'<span class="bad">Noch nicht eingetragen</span>';$('sAuto').checked=LS.get('autosave','0')==='1';$('sScan').value=s.scanToken||'';$('sNoVat').checked=!!s.noVat;
   const L=s.links||{};
   $('sLinks').innerHTML=(L.archive?`<a href="${esc(L.archive)}" target="_blank" rel="noopener">Belegarchiv im Drive öffnen</a>`:'Das Archiv wird beim ersten Speichern angelegt.')+(L.log?` · <a href="${esc(L.log)}" target="_blank" rel="noopener">Protokoll öffnen</a>`:'');
 }
@@ -176,6 +177,12 @@ $('sTest').addEventListener('click',async()=>{
     $('sTestInfo').innerHTML=`<span class="good">Verbunden.</span> ${r.accounts} Aufwandkonten, ${r.taxes} MWST-Codes, ${r.banks.length} Zahlungskonten geladen.`}
   catch(e){$('sTestInfo').innerHTML='<span class="bad">'+esc(e.message)+'</span>'}});
 $('sScanCopy').addEventListener('click',async e=>{try{await navigator.clipboard.writeText($('sScan').value);e.target.textContent='Kopiert'}catch(err){$('sScan').select();e.target.textContent='Markiert – bitte kopieren'}setTimeout(()=>e.target.textContent='Kopieren',2000)});
+$('sEpSave').addEventListener('click',async e=>{const b=e.target;b.disabled=true;b.textContent='Speichere …';
+  try{S.settings=await run('saveSettings',{epostUser:$('sEpUser').value,epostPass:$('sEpPass').value,epostOn:$('sEpOn').checked});$('sEpPass').value='';fillSettings();b.textContent='Gespeichert'}
+  catch(x){b.textContent='Fehler';alert(x.message)}finally{setTimeout(()=>{b.disabled=false;b.textContent='ePost speichern'},1500)}});
+$('sEpTest').addEventListener('click',async e=>{const b=e.target;b.disabled=true;b.textContent='Teste …';
+  try{const r=await run('testEpost');$('sEpInfo').innerHTML='<span class="good">Verbunden'+(r.company?' mit '+esc(r.company):'')+'</span> · '+(r.folder?'Ordner «'+esc(r.folder)+'» gefunden':'kein Ordner «Scan &amp; Lay» – Belege kommen ins Hauptverzeichnis')}
+  catch(x){$('sEpInfo').innerHTML='<span class="bad">'+esc(x.message)+'</span>'}finally{b.disabled=false;b.textContent='Verbindung testen'}});
 $('sSave2').addEventListener('click',async e=>{
   LS.set('autosave',$('sAuto').checked?'1':'0');
   try{S.settings=await run('saveSettings',{cashId:$('sCash').value,bankId:$('sBank').value,gray:$('sGray').checked,noVat:$('sNoVat').checked});fillSettings();e.target.textContent='Gespeichert';setTimeout(()=>{$('settings').classList.remove('open');window.scrollTo({top:0,behavior:'smooth'})},600)}
@@ -366,7 +373,7 @@ function card(it){
     h+=`<div class="state" style="margin-top:8px">${it.canvases?'Mit dem Scanner ausgeschnitten':it.cropped?'Quittung automatisch ausgeschnitten · <a href="#" data-a="nocrop">Ganzes Foto verwenden</a>':(it.noCrop?'Ganzes Foto wird verwendet':'Kein Zuschnitt nötig')}</div>`;
   }
   if(it.status==='saving')return h+`<div class="state" style="margin-top:12px"><strong>Speichere in Drive und bexio …</strong></div><div class="bar"><i></i></div>`;
-  if(it.status==='saved')return h+`<div class="stamp">✓ In bexio als Ausgabe gespeichert${it.result.ids.length>1?' ('+it.result.ids.length+' Ausgaben, je MWST-Satz)':''} und archiviert</div><div class="state" style="margin-top:6px">${esc(it.result.name)}</div>`;
+  if(it.status==='saved')return h+`<div class="stamp">✓ In bexio als Ausgabe gespeichert${it.result.ids.length>1?' ('+it.result.ids.length+' Ausgaben, je MWST-Satz)':''} und archiviert</div>${it.result.epost&&/^Fehler/.test(it.result.epost)?`<div class="state" style="margin-top:6px;color:#e5a000">⚠︎ eArchiv: ${esc(it.result.epost)}</div>`:it.result.epost?'<div class="state" style="margin-top:6px">✓ Im ePost eArchiv</div>':''}<div class="state" style="margin-top:6px">${esc(it.result.name)}</div>`;
   const accs=(S.setup.accounts||[]).map(a=>[a.no,a.no+' · '+a.name]);
   const taxes=[['','ohne MWST']].concat((S.setup.taxes||[]).map(t=>[t.id,t.name]));
   const mismatch=d.total!=null&&Math.abs(sum-d.total)>0.01;
