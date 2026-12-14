@@ -634,15 +634,38 @@ async function detectFrame() {
   current = qv;
   if (good && auto) capture(qv);
 }
+async function sharpestFrame(W, H, qv) {
+  const vw = video.videoWidth, vh = video.videoHeight, ss = 640 / Math.max(vw, vh), w = Math.round(vw * ss), h = Math.round(vh * ss);
+  const sm = document.createElement('canvas'); sm.width = w; sm.height = h; const sx = sm.getContext('2d', { willReadFrequently: true });
+  const q = qv ? qv.map(([x, y]) => [x * ss, y * ss]) : [[w * 0.2, h * 0.2], [w * 0.8, h * 0.2], [w * 0.8, h * 0.8], [w * 0.2, h * 0.8]];
+  const nextFrame = () => new Promise(r => { if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(() => r()); else setTimeout(r, 60); setTimeout(r, 150); });
+  let best = null, bestS = -1;
+  const t0 = performance.now();
+  for (let n = 0; n < 8 && performance.now() - t0 < 900; n++) {
+    if (n) await nextFrame();
+    sx.drawImage(video, 0, 0, w, h);
+    const d = sx.getImageData(0, 0, w, h).data, g = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) g[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8;
+    const sc = sharp(g, w, h, q);
+    if (sc > bestS) {
+      bestS = sc;
+      if (!best) { best = document.createElement('canvas'); best.width = W; best.height = H; }
+      best.getContext('2d').drawImage(video, 0, 0, W, H);
+    }
+  }
+  return best;
+}
 async function capture(qv) {
   if (paused) return; paused = true;
   if (qv) { const s0 = 480 / Math.max(video.videoWidth, video.videoHeight); lastShot = qv.map(([x, y]) => [x * s0, y * s0]); goneCount = 0; }
+  const vw = video.videoWidth, vh = video.videoHeight, S = Math.min(1, 3000 / Math.max(vw, vh)), W = Math.round(vw * S), H = Math.round(vh * S);
+  // Das schärfste von mehreren Bildern nehmen (gegen Verwackeln)
+  hint.textContent = 'Ruhig halten …';
+  const full = await sharpestFrame(W, H, qv);
+  const fx = full.getContext('2d');
   beep('shot'); $s('scFlash').style.opacity = '0.9'; setTimeout(() => $s('scFlash').style.opacity = '0', 180);
   $s('scDone').classList.add('on'); setTimeout(() => $s('scDone').classList.remove('on'), 1100);
   hint.textContent = 'Aufgenommen ✓';
-  const vw = video.videoWidth, vh = video.videoHeight, S = Math.min(1, 3000 / Math.max(vw, vh)), W = Math.round(vw * S), H = Math.round(vh * S);
-  const full = document.createElement('canvas'); full.width = W; full.height = H;
-  const fx = full.getContext('2d'); fx.drawImage(video, 0, 0, W, H);
   let out = full;
   // Ecken am aufgenommenen Bild nochmals genau suchen (auch wenn die Live-Erkennung nichts hatte)
   let Qd = null;
