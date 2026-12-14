@@ -651,15 +651,38 @@ async function capture(qv) {
   if (Qd && (!Qa || Qa.reduce((a, p, i) => a + dist(p, Qd[i]), 0) / 4 < Math.hypot(W, H) * 0.08)) Qa = Qd;
   if (Qa && window.SLimg) {
     const Q = Qa, c = Q.reduce((a, p) => [a[0] + p[0] / 4, a[1] + p[1] / 4], [0, 0]);
-    const Qi = Q.map(([x, y]) => [x + (c[0] - x) * 0.01, y + (c[1] - y) * 0.006]);
+    const Qi = Q.map(([x, y]) => [x - (c[0] - x) * 0.025, y - (c[1] - y) * 0.012]);   // etwas Rand dazu: Quittungen sind oft bis zum Rand bedruckt
     let [ow, oh] = SLimg.quadSize(Qi); const k = Math.min(1, 2200 / Math.max(ow, oh)); ow = Math.max(1, Math.round(ow * k)); oh = Math.max(1, Math.round(oh * k));
     const px = SLimg.warp(fx.getImageData(0, 0, W, H).data, W, H, Qi, ow, oh);
     out = document.createElement('canvas'); out.width = ow; out.height = oh; out.getContext('2d').putImageData(new ImageData(px, ow, oh), 0, 0);
   }
+  if (out !== full) { try { enhance(out); } catch (e) {} }
   const th = document.createElement('canvas'), ts = 140 / out.height; th.width = Math.round(out.width * ts); th.height = 140; th.getContext('2d').drawImage(out, 0, 0, th.width, th.height);
   pages.push({ canvas: out, thumb: th.toDataURL('image/jpeg', 0.6) });
   shown = null; showPages(); drawQuad(null);
   setTimeout(resume, 700);   // weiter scannen: nächste Seite oder Quittung wird dazugelegt
+}
+// Scan-Look: ungleichmässige Beleuchtung und Schatten ausgleichen, Papier weiss, Schrift dunkel
+function enhance(cv) {
+  const w = cv.width, h = cv.height, x = cv.getContext('2d');
+  const sw = Math.max(8, Math.round(w / 24)), sh = Math.max(8, Math.round(h / 24));
+  const sm = document.createElement('canvas'); sm.width = sw; sm.height = sh; const sx = sm.getContext('2d');
+  sx.drawImage(cv, 0, 0, sw, sh);
+  // Hintergrund = hellster Wert in der Umgebung (Schrift fällt weg)
+  const sd = sx.getImageData(0, 0, sw, sh).data, L = new Float32Array(sw * sh);
+  for (let i = 0; i < sw * sh; i++) L[i] = sd[i * 4] * 0.299 + sd[i * 4 + 1] * 0.587 + sd[i * 4 + 2] * 0.114;
+  const M = new Float32Array(sw * sh);
+  for (let yy = 0; yy < sh; yy++) for (let xx = 0; xx < sw; xx++) { let m = 0; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const a = Math.min(sw - 1, Math.max(0, xx + dx)), b = Math.min(sh - 1, Math.max(0, yy + dy)); m = Math.max(m, L[b * sw + a]); } M[yy * sw + xx] = Math.max(40, m); }
+  const bgc = document.createElement('canvas'); bgc.width = sw; bgc.height = sh; const bi = sx.createImageData(sw, sh);
+  for (let i = 0; i < sw * sh; i++) { bi.data[i * 4] = bi.data[i * 4 + 1] = bi.data[i * 4 + 2] = M[i]; bi.data[i * 4 + 3] = 255; }
+  bgc.getContext('2d').putImageData(bi, 0, 0);
+  const big = document.createElement('canvas'); big.width = w; big.height = h; const bx = big.getContext('2d'); bx.imageSmoothingQuality = 'high'; bx.drawImage(bgc, 0, 0, w, h);
+  const bg = bx.getImageData(0, 0, w, h).data, im = x.getImageData(0, 0, w, h), d = im.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const k = 255 / bg[i];
+    for (let c = 0; c < 3; c++) { let v = d[i + c] * k; v = (v - 40) * 255 / 200; d[i + c] = v < 0 ? 0 : v > 255 ? 255 : v; }   // Papier → weiss, Schrift kräftiger
+  }
+  x.putImageData(im, 0, 0);
 }
 async function findOn(full, W, H) {
   const s = 800 / Math.max(W, H), w = Math.round(W * s), h = Math.round(H * s);
