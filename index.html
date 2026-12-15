@@ -102,6 +102,7 @@ header.band{padding-top:calc(env(safe-area-inset-top) + clamp(20px,4vw,48px))}
 <section class="band" id="settings"><div class="wrap"><div class="card">
   <h2>Einstellungen</h2>
   <p>Die Schlüssel bleiben in deinem Google-Konto und werden nie angezeigt. Diese App gibt es nur unter dieser Adresse; auf dem iPhone über «Teilen › Zum Home-Bildschirm».</p>
+  <div class="acts" style="margin:6px 0 14px"><button class="btn" id="sReload" type="button">↻ App aktualisieren</button></div>
   <div class="row"><label class="l" for="sBexio">bexio-Zugangsschlüssel (Personal Access Token)</label><input class="i" id="sBexio" type="password" autocomplete="off"><div class="small" id="sBexioInfo"></div></div>
   <div class="row"><label class="l" for="sAI">Anthropic-API-Schlüssel</label><input class="i" id="sAI" type="password" autocomplete="off"><div class="small" id="sAIInfo"></div></div>
   <div class="acts" style="margin-bottom:18px"><button class="btn go" id="sSave">Schlüssel speichern</button><button class="btn" id="sTest">bexio-Verbindung testen</button></div>
@@ -177,6 +178,9 @@ $('sTest').addEventListener('click',async()=>{
     $('sTestInfo').innerHTML=`<span class="good">Verbunden.</span> ${r.accounts} Aufwandkonten, ${r.taxes} MWST-Codes, ${r.banks.length} Zahlungskonten geladen.`}
   catch(e){$('sTestInfo').innerHTML='<span class="bad">'+esc(e.message)+'</span>'}});
 $('sScanCopy').addEventListener('click',async e=>{try{await navigator.clipboard.writeText($('sScan').value);e.target.textContent='Kopiert'}catch(err){$('sScan').select();e.target.textContent='Markiert – bitte kopieren'}setTimeout(()=>e.target.textContent='Kopieren',2000)});
+$('sReload').addEventListener('click',async e=>{e.target.disabled=true;e.target.textContent='Lade neueste Version …';
+  try{if(window.caches)for(const k of await caches.keys())await caches.delete(k)}catch(x){}
+  location.replace(location.pathname+'?v='+Date.now())});
 $('sEpSave').addEventListener('click',async e=>{const b=e.target;b.disabled=true;b.textContent='Speichere …';
   try{S.settings=await run('saveSettings',{epostKey:$('sEpKey').value,epostOn:$('sEpOn').checked});$('sEpKey').value='';fillSettings();b.textContent='Gespeichert'}
   catch(x){b.textContent='Fehler';alert(x.message)}finally{setTimeout(()=>{b.disabled=false;b.textContent='ePost speichern'},1500)}});
