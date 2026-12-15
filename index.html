@@ -178,6 +178,7 @@ $('sTest').addEventListener('click',async()=>{
     $('sTestInfo').innerHTML=`<span class="good">Verbunden.</span> ${r.accounts} Aufwandkonten, ${r.taxes} MWST-Codes, ${r.banks.length} Zahlungskonten geladen.`}
   catch(e){$('sTestInfo').innerHTML='<span class="bad">'+esc(e.message)+'</span>'}});
 $('sScanCopy').addEventListener('click',async e=>{try{await navigator.clipboard.writeText($('sScan').value);e.target.textContent='Kopiert'}catch(err){$('sScan').select();e.target.textContent='Markiert – bitte kopieren'}setTimeout(()=>e.target.textContent='Kopieren',2000)});
+$('sAuto').addEventListener('change',e=>{LS.set('autosave',e.target.checked?'1':'0')});
 $('sReload').addEventListener('click',async e=>{e.target.disabled=true;e.target.textContent='Lade neueste Version …';
   try{if(window.caches)for(const k of await caches.keys())await caches.delete(k)}catch(x){}
   location.replace(location.pathname+'?v='+Date.now())});
