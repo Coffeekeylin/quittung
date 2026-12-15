@@ -474,11 +474,18 @@ if(TOK())start();else showTok();
 #scan .done{position:absolute;left:50%;top:42%;width:150px;height:150px;margin:-75px 0 0 -75px;border-radius:50%;background:#1fbf5c;display:flex;align-items:center;justify-content:center;font-size:90px;font-weight:700;color:#fff;box-shadow:0 10px 40px #0008;opacity:0;transform:scale(.5);transition:opacity .2s,transform .25s;pointer-events:none}
 #scan .done.on{opacity:1;transform:scale(1)}
 #scan .flash{transition:opacity .4s}
+#scan .pages img{cursor:pointer}
+#scan .pv{position:absolute;inset:0;z-index:5;background:#000b;display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px}
+#scan .pv.on{display:flex}
+#scan .pv .box{width:88%;height:74%;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;background:#fff;border-radius:14px;box-shadow:0 10px 40px #000a}
+#scan .pv .box img{display:block;width:100%;height:auto}
+#scan .pv .cap{font-size:14px;color:#ddd;text-align:center;pointer-events:none}
 </style>
 <video id="scVideo" playsinline muted autoplay></video>
 <canvas class="ov" id="scOv"></canvas>
 <div class="flash" id="scFlash"></div>
 <div class="done" id="scDone">✓</div>
+<div class="pv" id="scPv"><div class="cap" id="scPvCap"></div><div class="box" id="scPvBox"><img id="scPvImg" alt="Gescannte Seite"></div><div class="cap">Daneben tippen zum Schliessen</div></div>
 <div class="top"><div class="tbar"><button class="pill" id="scAuto" type="button">Auto an</button><button class="pill" id="scClose" type="button" aria-label="Scanner schliessen">✕</button></div><div class="hint" id="scHint">Kamera wird gestartet …</div><div class="queue" id="scQueue"></div></div>
 <div class="bot">
   <div class="pages" id="scPages"></div>
@@ -557,6 +564,7 @@ async function open() {
   }
 }
 function close() {
+  $s('scPv').classList.remove('on'); pvOpen = false;
   stopCd(); if (pages.length) { const job = pages.map(p => p.canvas); pages = []; showPages(); if (window.SL) SL.addPages(job); }
   paused = true; running = false;
   // Kamera nur pausieren und erst nach 10 Minuten ganz freigeben: so fragt iOS beim nächsten Scan nicht erneut
@@ -740,14 +748,24 @@ async function findOn(full, W, H) {
 function stopCd() { if (cd) clearTimeout(cd); cd = null; }
 function pagesHint() { return pages.length === 1 ? '1 Seite – nächste Seite hinlegen oder Übernehmen' : pages.length + ' Seiten – nächste Seite hinlegen oder Übernehmen'; }
 function showPages() {
-  $s('scPages').innerHTML = ''; pages.forEach(p => { const i = document.createElement('img'); i.src = p.thumb; i.alt = 'Seite'; $s('scPages').appendChild(i); });
+  $s('scPages').innerHTML = ''; pages.forEach((p, n) => { const i = document.createElement('img'); i.src = p.thumb; i.alt = 'Seite ' + (n + 1); i.addEventListener('click', () => openPv(n)); $s('scPages').appendChild(i); });
   const has = pages.length > 0; $s('scRowPages').classList.toggle('hide', !has);
   $s('scSend').textContent = has ? 'Übernehmen (' + pages.length + ')' : 'Übernehmen';
   if (has) hint.textContent = pagesHint();
 }
-function resume() { paused = !stream; hist.length = 0; if (stream) hint.textContent = pages.length ? pagesHint() : 'Quittung ins Bild halten'; }
+// Vorschau: gescannte Seite gross ansehen (scrollbar), daneben tippen schliesst
+let pvOpen = false;
+function openPv(n) {
+  const p = pages[n]; if (!p) return;
+  if (!p.view) p.view = p.canvas.toDataURL('image/jpeg', 0.88);
+  $s('scPvImg').src = p.view; $s('scPvCap').textContent = pages.length > 1 ? 'Seite ' + (n + 1) + ' von ' + pages.length : 'Gescannte Seite';
+  $s('scPvBox').scrollTop = 0; $s('scPv').classList.add('on'); pvOpen = true; paused = true; shown = null; drawQuad(null);
+}
+function closePv() { if (!pvOpen) return; $s('scPv').classList.remove('on'); pvOpen = false; resume(); }
+$s('scPv').addEventListener('click', e => { if (!$s('scPvBox').contains(e.target)) closePv(); });
+function resume() { if (pvOpen) return; paused = !stream; hist.length = 0; if (stream) hint.textContent = pages.length ? pagesHint() : 'Quittung ins Bild halten'; }
 function finish() {
-  stopCd(); const job = pages.map(p => p.canvas); pages = []; showPages();
+  closePv(); stopCd(); const job = pages.map(p => p.canvas); pages = []; showPages();
   if (job.length && window.SL) SL.addPages(job);
   close();
 }
