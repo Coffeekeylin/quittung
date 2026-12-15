@@ -544,7 +544,10 @@ async function open() {
   okSeen = window.SL && SL.savedCount ? SL.savedCount() : 0;
   $s('scErr').style.display = 'none'; hint.textContent = 'Kamera wird gestartet …'; renderQueue();
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } } });
+    clearTimeout(stopTimer);
+    const live = stream && stream.getVideoTracks().some(t => t.readyState === 'live');
+    if (live) stream.getTracks().forEach(t => t.enabled = true);   // Kamera vom letzten Scan weiterverwenden → keine neue Erlaubnis-Frage
+    else stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } } });
     video.srcObject = stream; await video.play();
     hint.textContent = 'Quittung ins Bild halten'; paused = false; hist.length = 0; lastShot = null;
     if (!running) { running = true; requestAnimationFrame(loop); }
@@ -556,9 +559,13 @@ async function open() {
 function close() {
   stopCd(); if (pages.length) { const job = pages.map(p => p.canvas); pages = []; showPages(); if (window.SL) SL.addPages(job); }
   paused = true; running = false;
-  if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null;
+  // Kamera nur pausieren und erst nach 10 Minuten ganz freigeben: so fragt iOS beim nächsten Scan nicht erneut
+  if (stream) { stream.getTracks().forEach(t => t.enabled = false); clearTimeout(stopTimer); stopTimer = setTimeout(stopCam, 600000); }
+  video.pause();
   $s('scan').classList.remove('on'); document.documentElement.style.overflow = '';
 }
+let stopTimer = null;
+function stopCam() { clearTimeout(stopTimer); if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null; }
 window.SLscan = { open, close };
 
 function mapper() {
