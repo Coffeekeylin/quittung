@@ -251,7 +251,7 @@ function prepare(src,noCrop){
   const s=400/Math.max(W,H),w=Math.max(1,Math.round(W*s)),h=Math.max(1,Math.round(H*s));
   const sm=document.createElement('canvas');sm.width=w;sm.height=h;const sx=sm.getContext('2d');sx.drawImage(full,0,0,w,h);
   const d=sx.getImageData(0,0,w,h).data,g=new Uint8Array(w*h);for(let i=0;i<w*h;i++)g[i]=Math.round(d[i*4]*.299+d[i*4+1]*.587+d[i*4+2]*.114);
-  const q=detectQuad(g,w,h);if(!q)return {canvas:full,cropped:false};
+  const q=(window.SLdq||detectQuad)(g,w,h);if(!q)return {canvas:full,cropped:false};
   const Q=q.map(([x,y])=>[x*W/w,y*H/h]);let [ow,oh]=quadSize(Q);
   const k=Math.min(1,2400/Math.max(ow,oh));ow=Math.max(1,Math.round(ow*k));oh=Math.max(1,Math.round(oh*k));
   const out=warp(fx.getImageData(0,0,W,H).data,W,H,Q,ow,oh);
@@ -579,7 +579,8 @@ function close() {
 }
 let stopTimer = null;
 function stopCam() { clearTimeout(stopTimer); if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null; }
-window.SLscan = { open, close, _t: { noCut, edgeCut } };
+window.SLscan = { open, close, _t: { noCut, edgeCut, paperRect } };
+window.SLdq = (g, w, h) => { const q = SLimg.detectQuad(g, w, h); return q && validQuad(q) ? q : paperRect(g, w, h); };
 
 function mapper() {
   const vw = video.videoWidth, vh = video.videoHeight, W = innerWidth, H = innerHeight, s = Math.max(W / vw, H / vh);
@@ -714,6 +715,45 @@ async function capture(qv) {
   shown = null; showPages(); drawQuad(null);
   setTimeout(resume, 700);   // weiter scannen: nächste Seite oder Quittung wird dazugelegt
 }
+// Rückfall: hellstes grosses Feld (Papier) suchen und das kleinste umschliessende, gedrehte Rechteck nehmen – richtet auch gebogene Belege gerade
+function paperRect(g, w, h) {
+  const n = w * h, hist = new Array(256).fill(0); for (let i = 0; i < n; i++) hist[g[i]]++;
+  let sumAll = 0; for (let t = 0; t < 256; t++) sumAll += t * hist[t];
+  let wb = 0, sb = 0, best = 0, thr = 128;
+  for (let t = 0; t < 256; t++) { wb += hist[t]; if (!wb) continue; const wf = n - wb; if (!wf) break; sb += t * hist[t]; const mb = sb / wb, mf = (sumAll - sb) / wf, v = wb * wf * (mb - mf) * (mb - mf); if (v > best) { best = v; thr = t; } }
+  const m = new Uint8Array(n); for (let i = 0; i < n; i++) m[i] = g[i] > thr ? 1 : 0;
+  const lab = new Int32Array(n), st = new Int32Array(n); let topL = 0, topN = 0, L = 0;
+  for (let i = 0; i < n; i++) { if (!m[i] || lab[i]) continue; L++; let sp = 0, cnt = 0; st[sp++] = i; lab[i] = L;
+    while (sp) { const p = st[--sp], py = (p / w) | 0, px = p - py * w; cnt++;
+      if (px > 0 && m[p - 1] && !lab[p - 1]) { lab[p - 1] = L; st[sp++] = p - 1; } if (px < w - 1 && m[p + 1] && !lab[p + 1]) { lab[p + 1] = L; st[sp++] = p + 1; }
+      if (py > 0 && m[p - w] && !lab[p - w]) { lab[p - w] = L; st[sp++] = p - w; } if (py < h - 1 && m[p + w] && !lab[p + w]) { lab[p + w] = L; st[sp++] = p + w; } }
+    if (cnt > topN) { topN = cnt; topL = L; } }
+  if (!topL || topN < n * 0.05 || topN > n * 0.95) return null;
+  const pts = [];
+  for (let y = 0; y < h; y++) { let a = -1, b = -1; for (let x = 0; x < w; x++) if (lab[y * w + x] === topL) { if (a < 0) a = x; b = x; } if (a >= 0) { pts.push([a, y], [b + 1, y + 1]); } }
+  pts.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+  const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo = [], up = [];
+  for (const p of pts) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
+  for (let i = pts.length - 1; i >= 0; i--) { const p = pts[i]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], p) <= 0) up.pop(); up.push(p); }
+  const hull = lo.slice(0, -1).concat(up.slice(0, -1)); if (hull.length < 3) return null;
+  let bestA = Infinity, box = null;
+  for (let i = 0; i < hull.length; i++) {
+    const p = hull[i], q = hull[(i + 1) % hull.length], len = Math.hypot(q[0] - p[0], q[1] - p[1]); if (!len) continue;
+    const ux = (q[0] - p[0]) / len, uy = (q[1] - p[1]) / len;
+    let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+    for (const r of hull) { const a = r[0] * ux + r[1] * uy, b = -r[0] * uy + r[1] * ux; if (a < a0) a0 = a; if (a > a1) a1 = a; if (b < b0) b0 = b; if (b > b1) b1 = b; }
+    const area = (a1 - a0) * (b1 - b0);
+    if (area < bestA) { bestA = area; box = [[a0, b0], [a1, b0], [a1, b1], [a0, b1]].map(([a, b]) => [a * ux - b * uy, a * uy + b * ux]); }
+  }
+  if (!box) return null;
+  // Ecken ordnen: oben-links, oben-rechts, unten-rechts, unten-links (Hochformat bevorzugt)
+  const cx = box.reduce((s, p) => s + p[0], 0) / 4, cy = box.reduce((s, p) => s + p[1], 0) / 4;
+  const ang = p => Math.atan2(p[1] - cy, p[0] - cx);
+  box.sort((p, q) => ang(p) - ang(q));   // im Uhrzeigersinn (y nach unten)
+  let k = 0, bs = Infinity; box.forEach((p, i) => { const v = p[0] + p[1]; if (v < bs) { bs = v; k = i; } });
+  return [0, 1, 2, 3].map(i => box[(k + i) % 4]);
+}
 // Schneidet der Rand durch Schrift? Dann die betroffene Seite schrittweise nach aussen schieben.
 function edgeCut(px, w, h) {
   const g = i => px[i * 4] * 0.299 + px[i * 4 + 1] * 0.587 + px[i * 4 + 2] * 0.114;
@@ -776,6 +816,7 @@ async function findOn(full, W, H) {
     const d = x.getImageData(0, 0, w, h).data, g = new Uint8Array(w * h);
     for (let i = 0; i < w * h; i++) g[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8;
     q = SLimg.detectQuad(g, w, h); if (!validQuad(q) || polyArea(q) < w * h * 0.12) q = null;
+    if (!q) { q = paperRect(g, w, h); if (!q || polyArea(q) < w * h * 0.12) q = null; }
   }
   return q && q.map(([a, b]) => [a / s, b / s]);
 }
