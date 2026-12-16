@@ -109,7 +109,7 @@ header.band{padding-top:calc(env(safe-area-inset-top) + clamp(20px,4vw,48px))}
   <div class="small" id="sTestInfo" style="margin-bottom:14px"></div>
   <div class="row"><label class="l" for="sCash">Zahlungskonto für «Bar»</label><select class="i" id="sCash"></select></div>
   <div class="row"><label class="l" for="sBank">Zahlungskonto für «Karte» und «TWINT»</label><select class="i" id="sBank"></select></div>
-  <label class="chk"><input type="checkbox" id="sGray"> Archivbild in Graustufen speichern (kleiner, für Thermobons ideal)</label>
+  <input type="checkbox" id="sGray" hidden>
   <label class="chk"><input type="checkbox" id="sNoVat"> Saldo-/Pauschalsteuersatz: immer ohne Vorsteuer buchen (V00)</label>
   <div class="acts"><button class="btn go" id="sSave2">Speichern</button></div>
   <div style="margin:18px 0;padding:14px;border:1px solid #ffffff22;border-radius:12px"><div class="l" style="font-weight:600;margin-bottom:6px">ePost eArchiv (GeBüV-konform)</div><div class="small" style="margin-bottom:8px">Jeder gespeicherte Beleg wird zusätzlich ins ePost eArchiv hochgeladen. Abgelegt wird im Ordner des Belegmonats (z. B. «Scan &amp; Lay › 2026 › 2026-12»), sonst im Jahresordner oder in «Scan &amp; Lay». Die Monatsordner legst du im eArchiv selbst an.</div><div class="row"><label class="l" for="sEpKey">ePost API-Schlüssel (Rolle «ePost Briefkasten»)</label><input class="i" id="sEpKey" type="password" autocomplete="off" placeholder="nur zum Ändern ausfüllen"><div class="small" id="sEpInfo"></div></div><label class="chk"><input type="checkbox" id="sEpOn"> Belege ins eArchiv hochladen</label><div class="acts"><button class="btn go" id="sEpSave">ePost speichern</button><button class="btn" id="sEpTest">Verbindung testen</button></div></div>
@@ -320,7 +320,7 @@ async function work(it){
       const prep=it.canvases?{canvas:it.canvases[i],cropped:true}:prepare(await decode(files[i]),it.noCrop);cropped=cropped||prep.cropped;
       if(sharpness(prep.canvas)<20)blurry=true;
       smalls.push(await render(prep.canvas,1600,.72,false));
-      archs.push(n>1?await render(prep.canvas,2000,.72,!!S.settings.gray):await render(prep.canvas,2200,.76,!!S.settings.gray));
+      archs.push(n>1?await render(prep.canvas,2000,.72,false):await render(prep.canvas,2200,.76,false));
     }
     it.cropped=cropped;it.blurry=blurry;it.pages=n;
     let arch=archs[0];it.mime='image/jpeg';
