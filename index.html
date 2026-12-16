@@ -579,7 +579,7 @@ function close() {
 }
 let stopTimer = null;
 function stopCam() { clearTimeout(stopTimer); if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null; }
-window.SLscan = { open, close, _t: { noCut, edgeCut, paperRect, trimBg, refine } };
+window.SLscan = { open, close, _t: { noCut, edgeCut, paperRect, trimBg, refine, whiteMap, findOn } };
 window.SLdq = (g, w, h) => { const q = SLimg.detectQuad(g, w, h); return q && validQuad(q) ? q : paperRect(g, w, h); };
 
 function mapper() {
@@ -754,12 +754,21 @@ function paperRect(g, w, h) {
   let k = 0, bs = Infinity; box.forEach((p, i) => { const v = p[0] + p[1]; if (v < bs) { bs = v; k = i; } });
   return [0, 1, 2, 3].map(i => box[(k + i) % 4]);
 }
+// «Wie weiss ist das Pixel?» hell UND farblos → hoch; braunes Holz, Schatten → tief
+function whiteMap(d, n) {
+  const g = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const r = d[i * 4], gg = d[i * 4 + 1], b = d[i * 4 + 2], mx = Math.max(r, gg, b), mn = Math.min(r, gg, b);
+    const lum = r * 0.299 + gg * 0.587 + b * 0.114, sat = mx ? (mx - mn) / mx : 0;
+    g[i] = Math.max(0, Math.min(255, lum * (1 - 2.2 * sat)));
+  }
+  return g;
+}
 // Zweiter Durchgang auf dem entzerrten Bild: Papier nochmals suchen (gedrehtes Rechteck) und Tischreste wegschneiden
 function refine(cv) {
   const W = cv.width, H = cv.height, s = Math.min(1, 600 / Math.max(W, H)), w = Math.round(W * s), h = Math.round(H * s);
   const t = document.createElement('canvas'); t.width = w; t.height = h; const tx = t.getContext('2d'); tx.drawImage(cv, 0, 0, w, h);
-  const d = tx.getImageData(0, 0, w, h).data, g = new Uint8Array(w * h);
-  for (let i = 0; i < w * h; i++) g[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8;
+  const g = whiteMap(tx.getImageData(0, 0, w, h).data, w * h);
   let q = paperRect(g, w, h);
   if (!q) return cv;
   const a = polyArea(q) / (w * h);
@@ -777,7 +786,7 @@ function refine(cv) {
 function trimBg(cv) {
   const W = cv.width, H = cv.height, s = Math.min(1, 500 / Math.max(W, H)), w = Math.max(10, Math.round(W * s)), h = Math.max(10, Math.round(H * s));
   const t = document.createElement('canvas'); t.width = w; t.height = h; const tx = t.getContext('2d'); tx.drawImage(cv, 0, 0, w, h);
-  const px = tx.getImageData(0, 0, w, h).data, g = i => px[i * 4] * 0.299 + px[i * 4 + 1] * 0.587 + px[i * 4 + 2] * 0.114;
+  const wmap = whiteMap(tx.getImageData(0, 0, w, h).data, w * h), g = i => wmap[i];
   const mid = []; for (let y = Math.floor(h * 0.3); y < h * 0.7; y += 2) for (let x = Math.floor(w * 0.3); x < w * 0.7; x += 2) mid.push(g(y * w + x));
   mid.sort((a, b) => a - b); const paper = mid[Math.floor(mid.length * 0.9)] || 255, lim = paper * 0.72;
   const col = (x, y0, y1) => { let s2 = 0; for (let y = y0; y < y1; y++) s2 += g(y * w + x); return s2 / Math.max(1, y1 - y0); };
@@ -857,12 +866,12 @@ async function findOn(full, W, H) {
       if (r && r.success && r.corners) { const k = r.corners; q = [k.topLeft, k.topRight, k.bottomRight, k.bottomLeft].map(p => [p.x, p.y]); } } catch (e) { q = null; }
     if (!validQuad(q) || polyArea(q) < w * h * 0.12) q = null;
   }
-  if (!q && window.SLimg) {
-    const d = x.getImageData(0, 0, w, h).data, g = new Uint8Array(w * h);
-    for (let i = 0; i < w * h; i++) g[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8;
-    q = SLimg.detectQuad(g, w, h); if (!validQuad(q) || polyArea(q) < w * h * 0.12) q = null;
-    if (!q) { q = paperRect(g, w, h); if (!q || polyArea(q) < w * h * 0.12) q = null; }
-  }
+  // Papierfläche über «hell und farblos» (weisses Papier vs. brauner Tisch) – zuverlässiger als nur Kanten
+  const wm = whiteMap(x.getImageData(0, 0, w, h).data, w * h);
+  let pr = null; try { pr = paperRect(wm, w, h); if (pr && (polyArea(pr) < w * h * 0.12 || polyArea(pr) > w * h * 0.97)) pr = null; } catch (e) { pr = null; }
+  if (!q && window.SLimg) { q = SLimg.detectQuad(wm, w, h); if (!validQuad(q) || polyArea(q) < w * h * 0.12) q = null; }
+  // Kantenergebnis nur nehmen, wenn es zur gefundenen Papierfläche passt (sonst hat es Tisch mitgenommen)
+  if (pr && (!q || Math.abs(polyArea(q) / polyArea(pr) - 1) > 0.12)) q = pr;
   return q && q.map(([a, b]) => [a / s, b / s]);
 }
 function stopCd() { if (cd) clearTimeout(cd); cd = null; }
