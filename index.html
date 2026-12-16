@@ -579,7 +579,7 @@ function close() {
 }
 let stopTimer = null;
 function stopCam() { clearTimeout(stopTimer); if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null; }
-window.SLscan = { open, close, _t: { noCut, edgeCut, paperRect } };
+window.SLscan = { open, close, _t: { noCut, edgeCut, paperRect, trimBg, refine } };
 window.SLdq = (g, w, h) => { const q = SLimg.detectQuad(g, w, h); return q && validQuad(q) ? q : paperRect(g, w, h); };
 
 function mapper() {
@@ -703,13 +703,13 @@ async function capture(qv) {
   if (Qd && (!Qa || (Qa.reduce((a, p, i) => a + dist(p, Qd[i]), 0) / 4 < Math.hypot(W, H) * 0.08 && polyArea(Qd) >= polyArea(Qa)))) Qa = Qd;
   if (Qa && window.SLimg) {
     const Q = Qa, c = Q.reduce((a, p) => [a[0] + p[0] / 4, a[1] + p[1] / 4], [0, 0]);
-    let Qi = Q.map(([x, y]) => [x - (c[0] - x) * 0.025, y - (c[1] - y) * 0.012]);   // etwas Rand dazu: Quittungen sind oft bis zum Rand bedruckt
+    let Qi = Q.map(([x, y]) => [x - (c[0] - x) * 0.008, y - (c[1] - y) * 0.005]);   // minimaler Rand; angeschnittene Schrift korrigiert noCut()
     try { Qi = noCut(fx.getImageData(0, 0, W, H).data, W, H, Qi); } catch (e) {}
     let [ow, oh] = SLimg.quadSize(Qi); const k = Math.min(1, 2200 / Math.max(ow, oh)); ow = Math.max(1, Math.round(ow * k)); oh = Math.max(1, Math.round(oh * k));
     const px = SLimg.warp(fx.getImageData(0, 0, W, H).data, W, H, Qi, ow, oh);
     out = document.createElement('canvas'); out.width = ow; out.height = oh; out.getContext('2d').putImageData(new ImageData(px, ow, oh), 0, 0);
   }
-  if (out !== full) { try { enhance(out); } catch (e) {} }
+  if (out !== full) { try { out = refine(out); } catch (e) {} try { out = trimBg(out); } catch (e) {} try { enhance(out); } catch (e) {} }
   const th = document.createElement('canvas'), ts = 140 / out.height; th.width = Math.round(out.width * ts); th.height = 140; th.getContext('2d').drawImage(out, 0, 0, th.width, th.height);
   pages.push({ canvas: out, thumb: th.toDataURL('image/jpeg', 0.6) });
   shown = null; showPages(); drawQuad(null);
@@ -754,6 +754,47 @@ function paperRect(g, w, h) {
   let k = 0, bs = Infinity; box.forEach((p, i) => { const v = p[0] + p[1]; if (v < bs) { bs = v; k = i; } });
   return [0, 1, 2, 3].map(i => box[(k + i) % 4]);
 }
+// Zweiter Durchgang auf dem entzerrten Bild: Papier nochmals suchen (gedrehtes Rechteck) und Tischreste wegschneiden
+function refine(cv) {
+  const W = cv.width, H = cv.height, s = Math.min(1, 600 / Math.max(W, H)), w = Math.round(W * s), h = Math.round(H * s);
+  const t = document.createElement('canvas'); t.width = w; t.height = h; const tx = t.getContext('2d'); tx.drawImage(cv, 0, 0, w, h);
+  const d = tx.getImageData(0, 0, w, h).data, g = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) g[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8;
+  let q = paperRect(g, w, h);
+  if (!q) return cv;
+  const a = polyArea(q) / (w * h);
+  if (a > 0.985 || a < 0.6) return cv;   // schon sauber – oder Erkennung unsicher
+  const qc = q.reduce((m, p) => [m[0] + p[0] / 4, m[1] + p[1] / 4], [0, 0]);
+  q = q.map(([x, y]) => [Math.min(W - 1, Math.max(0, (x - (qc[0] - x) * 0.01) / s)), Math.min(H - 1, Math.max(0, (y - (qc[1] - y) * 0.006) / s))]);
+  const full = cv.getContext('2d').getImageData(0, 0, W, H).data;
+  try { q = noCut(full, W, H, q); } catch (e) {}
+  let [ow, oh] = SLimg.quadSize(q); ow = Math.max(1, Math.round(ow)); oh = Math.max(1, Math.round(oh));
+  const px = SLimg.warp(full, W, H, q, ow, oh);
+  const o = document.createElement('canvas'); o.width = ow; o.height = oh; o.getContext('2d').putImageData(new ImageData(px, ow, oh), 0, 0);
+  return o;
+}
+// Ränder entfernen, die überwiegend Tisch/Hintergrund sind (Spalte/Zeile deutlich dunkler als das Papier)
+function trimBg(cv) {
+  const W = cv.width, H = cv.height, s = Math.min(1, 500 / Math.max(W, H)), w = Math.max(10, Math.round(W * s)), h = Math.max(10, Math.round(H * s));
+  const t = document.createElement('canvas'); t.width = w; t.height = h; const tx = t.getContext('2d'); tx.drawImage(cv, 0, 0, w, h);
+  const px = tx.getImageData(0, 0, w, h).data, g = i => px[i * 4] * 0.299 + px[i * 4 + 1] * 0.587 + px[i * 4 + 2] * 0.114;
+  const mid = []; for (let y = Math.floor(h * 0.3); y < h * 0.7; y += 2) for (let x = Math.floor(w * 0.3); x < w * 0.7; x += 2) mid.push(g(y * w + x));
+  mid.sort((a, b) => a - b); const paper = mid[Math.floor(mid.length * 0.9)] || 255, lim = paper * 0.72;
+  const col = (x, y0, y1) => { let s2 = 0; for (let y = y0; y < y1; y++) s2 += g(y * w + x); return s2 / Math.max(1, y1 - y0); };
+  const row = (y, x0, x1) => { let s2 = 0; for (let x = x0; x < x1; x++) s2 += g(y * w + x); return s2 / Math.max(1, x1 - x0); };
+  let l = 0, r = w - 1, tp = 0, b = h - 1; const mxX = Math.round(w * 0.15), mxY = Math.round(h * 0.1);
+  for (let k = 0; k < 3; k++) {
+    while (l < mxX && col(l, tp, b + 1) < lim) l++;
+    while (w - 1 - r < mxX && col(r, tp, b + 1) < lim) r--;
+    while (tp < mxY && row(tp, l, r + 1) < lim) tp++;
+    while (h - 1 - b < mxY && row(b, l, r + 1) < lim) b--;
+  }
+  if (!l && r === w - 1 && !tp && b === h - 1) return cv;
+  const X = Math.floor(l / s), Y = Math.floor(tp / s), X2 = Math.ceil((r + 1) / s), Y2 = Math.ceil((b + 1) / s);
+  const o = document.createElement('canvas'); o.width = Math.max(1, Math.min(W, X2) - X); o.height = Math.max(1, Math.min(H, Y2) - Y);
+  o.getContext('2d').drawImage(cv, X, Y, o.width, o.height, 0, 0, o.width, o.height);
+  return o;
+}
 // Schneidet der Rand durch Schrift? Dann die betroffene Seite schrittweise nach aussen schieben.
 function edgeCut(px, w, h) {
   const g = i => px[i * 4] * 0.299 + px[i * 4 + 1] * 0.587 + px[i * 4 + 2] * 0.114;
@@ -761,8 +802,12 @@ function edgeCut(px, w, h) {
   mid.sort((a, b) => a - b); const paper = mid[Math.floor(mid.length * 0.9)] || 255, dark = paper * 0.62;
   const sx = Math.max(2, Math.round(w * 0.018)), sy = Math.max(2, Math.round(h * 0.01));
   const frac = (x0, x1, y0, y1) => { let n = 0, d = 0; for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { n++; if (g(y * w + x) < dark) d++; } return n ? d / n : 0; };
-  const cut = f => f > 0.015 && f < 0.45;   // einzelne Schriftstriche, aber kein dunkler Tisch
-  return { l: cut(frac(0, sx, sy, h - sy)), r: cut(frac(w - sx, w, sy, h - sy)), t: cut(frac(sx, w - sx, 0, sy)), b: cut(frac(sx, w - sx, h - sy, h)) };
+  // längster dunkler Lauf entlang der Kante: Tisch/Hintergrund = lang, Schrift = kurz
+  const runV = (x0, x1) => { let mx = 0; for (let x = x0; x < x1; x++) { let r = 0; for (let y = 0; y < h; y++) { if (g(y * w + x) < dark) { if (++r > mx) mx = r; } else r = 0; } } return mx / h; };
+  const runH = (y0, y1) => { let mx = 0; for (let y = y0; y < y1; y++) { let r = 0; for (let x = 0; x < w; x++) { if (g(y * w + x) < dark) { if (++r > mx) mx = r; } else r = 0; } } return mx / w; };
+  const cut = (f, run) => f > 0.004 && f < 0.45 && run < 0.06;   // einzelne Schriftstriche, aber kein Tischrand
+  return { l: cut(frac(0, sx, sy, h - sy), runV(0, sx)), r: cut(frac(w - sx, w, sy, h - sy), runV(w - sx, w)),
+           t: cut(frac(sx, w - sx, 0, sy), runH(0, sy)), b: cut(frac(sx, w - sx, h - sy, h), runH(h - sy, h)) };
 }
 function noCut(data, W, H, Q) {
   const clamp = p => [Math.min(W - 1, Math.max(0, p[0])), Math.min(H - 1, Math.max(0, p[1]))];
