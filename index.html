@@ -468,7 +468,7 @@ if(TOK())start();else showTok();
 #scan .q.ok{color:#7dffa0}#scan .q.err{color:#ff8a80}#scan .q.run{color:#ffe27a}#scan .q.edit{color:#9fd3ff}
 #scan .bot{position:absolute;left:0;right:0;bottom:0;padding:10px 12px calc(env(safe-area-inset-bottom) + 16px);background:linear-gradient(#0000,#000c)}
 #scan .pages{display:flex;gap:6px;overflow-x:auto;margin-bottom:10px}
-#scan .pages img{height:70px;border-radius:6px;border:2px solid #fff}
+#scan .pages img{height:130px;border-radius:6px;border:2px solid #fff}
 #scan .row{display:flex;gap:10px;align-items:center;justify-content:center}
 #scan button{font:600 16px -apple-system,system-ui,sans-serif;border:0;border-radius:14px;padding:12px 14px;min-height:48px;background:#ffffff2e;color:#fff;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);cursor:pointer}
 #scan button.main{background:#1fbf5c}
@@ -710,7 +710,7 @@ async function capture(qv) {
     out = document.createElement('canvas'); out.width = ow; out.height = oh; out.getContext('2d').putImageData(new ImageData(px, ow, oh), 0, 0);
   }
   if (out !== full) { try { out = refine(out); } catch (e) {} try { out = trimBg(out); } catch (e) {} try { enhance(out); } catch (e) {} }
-  const th = document.createElement('canvas'), ts = 140 / out.height; th.width = Math.round(out.width * ts); th.height = 140; th.getContext('2d').drawImage(out, 0, 0, th.width, th.height);
+  const th = document.createElement('canvas'), ts = 260 / out.height; th.width = Math.round(out.width * ts); th.height = 260; th.getContext('2d').drawImage(out, 0, 0, th.width, th.height);
   pages.push({ canvas: out, thumb: th.toDataURL('image/jpeg', 0.6) });
   shown = null; showPages(); drawQuad(null);
   setTimeout(resume, 700);   // weiter scannen: nächste Seite oder Quittung wird dazugelegt
@@ -747,6 +747,14 @@ function paperRect(g, w, h) {
     if (area < bestA) { bestA = area; box = [[a0, b0], [a1, b0], [a1, b1], [a0, b1]].map(([a, b]) => [a * ux - b * uy, a * uy + b * ux]); }
   }
   if (!box) return null;
+  // Schräg fotografiert (Trapez)? Statt Rechteck die grösste Vierecks-Form im Umriss suchen – so wird die Perspektive nachher gerade gerechnet
+  try {
+    const N = hull.length, area4 = ix => { let a = 0; for (let j = 0; j < 4; j++) { const p = hull[ix[j]], q = hull[ix[(j + 1) % 4]]; a += p[0] * q[1] - q[0] * p[1]; } return Math.abs(a) / 2; };
+    let ix = box.map(c => { let bi = 0, bd = Infinity; hull.forEach((p, i) => { const d = (p[0] - c[0]) ** 2 + (p[1] - c[1]) ** 2; if (d < bd) { bd = d; bi = i; } }); return bi; });
+    for (let round = 0; round < 4; round++) for (let j = 0; j < 4; j++) { let bA = area4(ix), bI = ix[j]; for (let i = 0; i < N; i++) { const t = ix.slice(); t[j] = i; const A = area4(t); if (A > bA) { bA = A; bI = i; } } ix[j] = bI; }
+    const quad = ix.map(i => hull[i]);
+    if (new Set(ix).size === 4 && area4(ix) > bestA * 0.82) box = quad;
+  } catch (e) {}
   // Ecken ordnen: oben-links, oben-rechts, unten-rechts, unten-links (Hochformat bevorzugt)
   const cx = box.reduce((s, p) => s + p[0], 0) / 4, cy = box.reduce((s, p) => s + p[1], 0) / 4;
   const ang = p => Math.atan2(p[1] - cy, p[0] - cx);
