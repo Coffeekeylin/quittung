@@ -760,7 +760,9 @@ function whiteMap(d, n) {
   for (let i = 0; i < n; i++) {
     const r = d[i * 4], gg = d[i * 4 + 1], b = d[i * 4 + 2], mx = Math.max(r, gg, b), mn = Math.min(r, gg, b);
     const lum = r * 0.299 + gg * 0.587 + b * 0.114, sat = mx ? (mx - mn) / mx : 0;
-    g[i] = Math.max(0, Math.min(255, lum * (1 - 2.2 * sat)));
+    // Gelbliches Licht (Lampe/Sonne) auf hellem Papier ist kein Tisch: Gelbton bei hoher Helligkeit kaum bestrafen
+    const hue = mx === r && mx > mn ? 60 * (gg - b) / (mx - mn) : 0, warm = r === mx && hue >= 38 && lum > 165;
+    g[i] = Math.max(0, Math.min(255, lum * (1 - (warm ? 0.5 : 2.2) * sat)));
   }
   return g;
 }
@@ -842,18 +844,19 @@ function enhance(cv) {
   const sm = document.createElement('canvas'); sm.width = sw; sm.height = sh; const sx = sm.getContext('2d');
   sx.drawImage(cv, 0, 0, sw, sh);
   // Hintergrund = hellster Wert in der Umgebung (Schrift fällt weg)
-  const sd = sx.getImageData(0, 0, sw, sh).data, L = new Float32Array(sw * sh);
-  for (let i = 0; i < sw * sh; i++) L[i] = sd[i * 4] * 0.299 + sd[i * 4 + 1] * 0.587 + sd[i * 4 + 2] * 0.114;
-  const M = new Float32Array(sw * sh);
-  for (let yy = 0; yy < sh; yy++) for (let xx = 0; xx < sw; xx++) { let m = 0; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const a = Math.min(sw - 1, Math.max(0, xx + dx)), b = Math.min(sh - 1, Math.max(0, yy + dy)); m = Math.max(m, L[b * sw + a]); } M[yy * sw + xx] = Math.max(40, m); }
+  // Hintergrund je Farbkanal (so verschwindet auch ein Gelb-/Blaustich vom Licht, farbige Schrift bleibt)
+  const sd = sx.getImageData(0, 0, sw, sh).data;
   const bgc = document.createElement('canvas'); bgc.width = sw; bgc.height = sh; const bi = sx.createImageData(sw, sh);
-  for (let i = 0; i < sw * sh; i++) { bi.data[i * 4] = bi.data[i * 4 + 1] = bi.data[i * 4 + 2] = M[i]; bi.data[i * 4 + 3] = 255; }
+  for (let yy = 0; yy < sh; yy++) for (let xx = 0; xx < sw; xx++) {
+    let best = -1, bk = 0;   // hellste Stelle der Umgebung = Papier
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const a = Math.min(sw - 1, Math.max(0, xx + dx)), b = Math.min(sh - 1, Math.max(0, yy + dy)), k = (b * sw + a) * 4, l = sd[k] * 0.299 + sd[k + 1] * 0.587 + sd[k + 2] * 0.114; if (l > best) { best = l; bk = k; } }
+    const o = (yy * sw + xx) * 4; for (let c = 0; c < 3; c++) bi.data[o + c] = Math.max(40, sd[bk + c]); bi.data[o + 3] = 255;
+  }
   bgc.getContext('2d').putImageData(bi, 0, 0);
   const big = document.createElement('canvas'); big.width = w; big.height = h; const bx = big.getContext('2d'); bx.imageSmoothingQuality = 'high'; bx.drawImage(bgc, 0, 0, w, h);
   const bg = bx.getImageData(0, 0, w, h).data, im = x.getImageData(0, 0, w, h), d = im.data;
   for (let i = 0; i < d.length; i += 4) {
-    const k = 255 / bg[i];
-    for (let c = 0; c < 3; c++) { let v = d[i + c] * k; v = (v - 40) * 255 / 200; d[i + c] = v < 0 ? 0 : v > 255 ? 255 : v; }   // Papier → weiss, Schrift kräftiger
+    for (let c = 0; c < 3; c++) { let v = d[i + c] * 255 / bg[i + c]; v = (v - 40) * 255 / 200; d[i + c] = v < 0 ? 0 : v > 255 ? 255 : v; }   // Papier → weiss, Schrift kräftiger
   }
   x.putImageData(im, 0, 0);
 }
