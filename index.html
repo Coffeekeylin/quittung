@@ -324,7 +324,7 @@ async function work(it){
     }
     it.cropped=cropped;it.blurry=blurry;it.pages=n;
     let arch=archs[0];it.mime='image/jpeg';
-    if(n>1||it.canvases){arch=await makePdf(archs);it.mime='application/pdf'}
+    {arch=await makePdf(archs);it.mime='application/pdf'}
     it.url=URL.createObjectURL(smalls[0]);it.kb=arch.size/1024;
     const sb=[];for(const s of smalls)sb.push(await b64(s));it.smallB64=sb.length>1?sb:sb[0];it.archB64=await b64(arch);
     it.ms.shrink=performance.now()-it.t0;it.status='read';draw(it);
