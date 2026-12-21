@@ -114,6 +114,7 @@ header.band{padding-top:calc(env(safe-area-inset-top) + clamp(20px,4vw,48px))}
   <div class="acts"><button class="btn go" id="sSave2">Speichern</button></div>
   <div style="margin:18px 0;padding:14px;border:1px solid #ffffff22;border-radius:12px"><div class="l" style="font-weight:600;margin-bottom:6px">ePost eArchiv (GeBüV-konform)</div><div class="small" style="margin-bottom:8px">Jeder gespeicherte Beleg wird zusätzlich ins ePost eArchiv hochgeladen. Abgelegt wird im Ordner des Belegmonats (z. B. «Scan &amp; Lay › 2026 › 2026-12»), sonst im Jahresordner oder in «Scan &amp; Lay». Die Monatsordner legst du im eArchiv selbst an.</div><div class="row"><label class="l" for="sEpKey">ePost API-Schlüssel (Rolle «ePost Briefkasten»)</label><input class="i" id="sEpKey" type="password" autocomplete="off" placeholder="nur zum Ändern ausfüllen"><div class="small" id="sEpInfo"></div></div><label class="chk"><input type="checkbox" id="sEpOn"> Belege ins eArchiv hochladen</label><div class="acts"><button class="btn go" id="sEpSave">ePost speichern</button><button class="btn" id="sEpTest">Verbindung testen</button></div></div>
   <label class="chk"><input type="checkbox" id="sAuto"> Nach dem Scan automatisch in bexio speichern (sonst erst prüfen)</label>
+  <label class="chk"><input type="checkbox" id="sCam"> Beim Öffnen der App gleich die Kamera starten</label>
   <div class="row" style="margin-top:18px"><label class="l" for="sScan">Zugangsschlüssel (für weitere Geräte, z. B. das iPhone deiner Frau)</label><input class="i" id="sScan" readonly><div class="acts"><button class="btn" id="sScanCopy">Kopieren</button></div></div>
   <p style="margin-top:18px" id="sLinks"></p>
 </div></div></section>
@@ -155,7 +156,7 @@ function fillSettings(){
   const banks=(S.setup.banks||[]);
   const o=v=>'<option value="">– keins –</option>'+banks.map(b=>`<option value="${esc(b.id)}"${String(b.id)===String(v)?' selected':''}>${esc(b.name+(b.no?' · '+b.no:''))}</option>`).join('');
   $('sCash').innerHTML=o(s.cashId);$('sBank').innerHTML=o(s.bankId);
-  $('sGray').checked=!!s.gray;$('sEpOn').checked=!!s.epostOn;$('sEpInfo').innerHTML=s.hasEpost?'<span class="good">Schlüssel eingetragen</span>':'<span class="bad">Noch nicht eingetragen</span>';$('sAuto').checked=LS.get('autosave','0')==='1';$('sScan').value=s.scanToken||'';$('sNoVat').checked=!!s.noVat;
+  $('sGray').checked=!!s.gray;$('sEpOn').checked=!!s.epostOn;$('sEpInfo').innerHTML=s.hasEpost?'<span class="good">Schlüssel eingetragen</span>':'<span class="bad">Noch nicht eingetragen</span>';$('sAuto').checked=LS.get('autosave','0')==='1';$('sCam').checked=LS.get('camstart','1')==='1';$('sScan').value=s.scanToken||'';$('sNoVat').checked=!!s.noVat;
   const L=s.links||{};
   $('sLinks').innerHTML=(L.archive?`<a href="${esc(L.archive)}" target="_blank" rel="noopener">Belegarchiv im Drive öffnen</a>`:'Das Archiv wird beim ersten Speichern angelegt.')+(L.log?` · <a href="${esc(L.log)}" target="_blank" rel="noopener">Protokoll öffnen</a>`:'');
 }
@@ -179,6 +180,7 @@ $('sTest').addEventListener('click',async()=>{
   catch(e){$('sTestInfo').innerHTML='<span class="bad">'+esc(e.message)+'</span>'}});
 $('sScanCopy').addEventListener('click',async e=>{try{await navigator.clipboard.writeText($('sScan').value);e.target.textContent='Kopiert'}catch(err){$('sScan').select();e.target.textContent='Markiert – bitte kopieren'}setTimeout(()=>e.target.textContent='Kopieren',2000)});
 $('sAuto').addEventListener('change',e=>{LS.set('autosave',e.target.checked?'1':'0')});
+$('sCam').addEventListener('change',e=>{LS.set('camstart',e.target.checked?'1':'0')});
 $('sReload').addEventListener('click',async e=>{e.target.disabled=true;e.target.textContent='Lade neueste Version …';
   try{if(window.caches)for(const k of await caches.keys())await caches.delete(k)}catch(x){}
   location.replace(location.pathname+'?v='+Date.now())});
@@ -446,7 +448,7 @@ $('scanBtn').addEventListener('click',()=>{if(!TOK()){showTok();return}window.SL
 function showTok(msg){$('tokIn').value=TOK();$('tokErr').textContent=msg||'';$('tokset').classList.add('on')}
 $('tokSave').addEventListener('click',async()=>{const t=$('tokIn').value.trim();if(!t)return;LS.set('token',t);$('tokErr').textContent='Prüfe …';
   try{S=await run1('getStart');$('tokset').classList.remove('on');note();fillSettings()}catch(e){$('tokErr').textContent=e.message}});
-if(TOK())start();else showTok();
+if(TOK()){start();if(LS.get('camstart','1')==='1')setTimeout(()=>window.SLscan&&SLscan.open(),150)}else showTok();
 }
 </script>
 <div id="scan" aria-modal="true" role="dialog" aria-label="Quittung scannen">
