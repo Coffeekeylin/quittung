@@ -535,6 +535,24 @@ function validQuad(q) {
   return r1 > 0.7 && r1 < 1.43 && r2 > 0.7 && r2 < 1.43;
 }
 function polyArea(q) { let s = 0; for (let i = 0; i < 4; i++) { const [x1, y1] = q[i], [x2, y2] = q[(i + 1) % 4]; s += x1 * y2 - x2 * y1; } return Math.abs(s) / 2; }
+// Passt der Rahmen wirklich auf den Beleg? Jede Kante: innen helles Papier, aussen deutlich dunkler/farbiger (Tisch)
+function edgeFit(d, w, h, q) {
+  const cx = q.reduce((a, p) => a + p[0], 0) / 4, cy = q.reduce((a, p) => a + p[1], 0) / 4, off = Math.max(4, 0.025 * Math.max(w, h));
+  const wm = (x, y) => { x = Math.round(x); y = Math.round(y); if (x < 0 || y < 0 || x >= w || y >= h) return -1; const k = (y * w + x) * 4, r = d[k], g = d[k + 1], b = d[k + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b), lum = r * 0.299 + g * 0.587 + b * 0.114, sat = mx ? (mx - mn) / mx : 0, hue = mx === r && mx > mn ? 60 * (g - b) / (mx - mn) : 0, warm = r === mx && hue >= 38 && lum > 165; return lum * (1 - (warm ? 0.5 : 2.2) * sat); };
+  let worst = 1, contrast = 0;
+  for (let e = 0; e < 4; e++) {
+    const a = q[e], b = q[(e + 1) % 4], mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+    let nx = -(b[1] - a[1]), ny = b[0] - a[0]; const L = Math.hypot(nx, ny) || 1; nx /= L; ny /= L;
+    if ((cx - mx) * nx + (cy - my) * ny < 0) { nx = -nx; ny = -ny; }   // Normale zeigt nach innen
+    let ok = 0, n = 0;
+    for (let t = 0.15; t <= 0.851; t += 0.07) {
+      const x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t, vi = wm(x + nx * off, y + ny * off), vo = wm(x - nx * off, y - ny * off);
+      if (vo < 0) continue; n++; if (vi > 120 && vi - vo > 35) ok++; contrast += vi - vo;
+    }
+    worst = Math.min(worst, n ? ok / n : 1);
+  }
+  return worst;
+}
 function sharp(g, w, h, q) {
   let x0 = w, y0 = h, x1 = 0, y1 = 0; q.forEach(([x, y]) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); });
   x0 = Math.max(1, x0 | 0); y0 = Math.max(1, y0 | 0); x1 = Math.min(w - 2, x1 | 0); y1 = Math.min(h - 2, y1 | 0);
@@ -579,7 +597,7 @@ function close() {
 }
 let stopTimer = null;
 function stopCam() { clearTimeout(stopTimer); if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null; }
-window.SLscan = { open, close, _t: { noCut, edgeCut, paperRect, trimBg, refine, whiteMap, findOn } };
+window.SLscan = { open, close, _t: { edgeFit, noCut, edgeCut, paperRect, trimBg, refine, whiteMap, findOn } };
 window.SLdq = (g, w, h) => { const q = SLimg.detectQuad(g, w, h); return q && validQuad(q) ? q : paperRect(g, w, h); };
 
 function mapper() {
@@ -639,10 +657,12 @@ async function detectFrame() {
       hist.push({ q, sh, t: now }); while (hist.length && now - hist[0].t > 1500) hist.shift();
       const med = [0, 1, 2, 3].map(i => [0, 1].map(k => { const v = hist.map(x => x.q[i][k]).sort((a, b) => a - b); return v[v.length >> 1]; }));
       const diag = Math.hypot(w, h), share = hist.filter(x => x.q.reduce((a, p, i) => a + dist(p, med[i]), 0) / 4 < diag * 0.035).length / hist.length;
-      const stable = (hist.length >= 4 && share >= 0.7) || (now - firstSeen > 2500 && hist.length >= 4 && share >= 0.5);
+      const stable = (hist.length >= 6 && share >= 0.75) || (now - firstSeen > 2500 && hist.length >= 6 && share >= 0.6);
+      const fit = edgeFit(d, w, h, med);
       const shs = hist.map(x => x.sh).sort((a, b) => a - b), mSh = shs[shs.length >> 1] || 0;
       q = med;
       if (!stable) msg = 'Ruhig halten …';
+      else if (fit < 0.6) msg = 'Rahmen passt noch nicht – Beleg ganz zeigen, ruhig halten';
       else if (sh < mSh * 0.7) msg = 'Scharfstellen …';
       else { good = true; msg = auto ? 'Bild wird aufgenommen' : 'Bereit – Auslöser drücken'; }
     }
