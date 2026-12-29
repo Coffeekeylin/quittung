@@ -492,7 +492,7 @@ if(TOK()){start();if(LS.get('camstart','1')==='1')setTimeout(()=>window.SLscan&&
 <canvas class="ov" id="scOv"></canvas>
 <div class="flash" id="scFlash"></div>
 <div class="done" id="scDone">✓</div>
-<div class="pv" id="scPv"><div class="cap" id="scPvCap"></div><div class="box" id="scPvBox"><img id="scPvImg" alt="Gescannte Seite"></div><div class="cap">Daneben tippen zum Schliessen</div></div>
+<div class="pv" id="scPv"><div class="cap" id="scPvCap"></div><div class="box" id="scPvBox"><img id="scPvImg" alt="Gescannte Seite"></div><button class="pill" id="scPvRaw" type="button" style="font-size:13px;padding:6px 12px">Originalfoto teilen (für Fehlersuche)</button><div class="cap">Daneben tippen zum Schliessen</div></div>
 <div class="top"><div class="tbar"><button class="pill" id="scAuto" type="button">Auto an</button><button class="pill" id="scClose" type="button" aria-label="Scanner schliessen">✕</button></div><div class="hint" id="scHint">Kamera wird gestartet …</div><div class="queue" id="scQueue"></div></div>
 <div class="bot">
   <div class="pages" id="scPages"></div>
@@ -733,7 +733,7 @@ async function capture(qv) {
   }
   if (out !== full) { try { out = refine(out); } catch (e) {} try { out = trimBg(out); } catch (e) {} try { enhance(out); } catch (e) {} }
   const th = document.createElement('canvas'), ts = 400 / out.height; th.width = Math.round(out.width * ts); th.height = 400; th.getContext('2d').drawImage(out, 0, 0, th.width, th.height);
-  pages.push({ canvas: out, thumb: th.toDataURL('image/jpeg', 0.6) });
+  pages.push({ canvas: out, thumb: th.toDataURL('image/jpeg', 0.6), raw: full });
   shown = null; showPages(); drawQuad(null);
   setTimeout(resume, 700);   // weiter scannen: nächste Seite oder Quittung wird dazugelegt
 }
@@ -821,8 +821,11 @@ function trimBg(cv) {
   const wmap = whiteMap(tx.getImageData(0, 0, w, h).data, w * h), g = i => wmap[i];
   const mid = []; for (let y = Math.floor(h * 0.3); y < h * 0.7; y += 2) for (let x = Math.floor(w * 0.3); x < w * 0.7; x += 2) mid.push(g(y * w + x));
   mid.sort((a, b) => a - b); const paper = mid[Math.floor(mid.length * 0.9)] || 255, lim = paper * 0.72;
-  const col = (x, y0, y1) => { let s2 = 0; for (let y = y0; y < y1; y++) s2 += g(y * w + x); return s2 / Math.max(1, y1 - y0); };
-  const row = (y, x0, x1) => { let s2 = 0; for (let x = x0; x < x1; x++) s2 += g(y * w + x); return s2 / Math.max(1, x1 - x0); };
+  // Nicht der Durchschnitt (dichte Schrift am Rand sieht sonst wie Tisch aus), sondern der helle Anteil:
+  // Papier hat zwischen den Zeilen immer helle Stellen, der Tisch nicht.
+  const pct = v => { v.sort((a, b) => a - b); return v[Math.floor(v.length * 0.8)] || 0; };
+  const col = (x, y0, y1) => { const v = []; for (let y = y0; y < y1; y++) v.push(g(y * w + x)); return pct(v); };
+  const row = (y, x0, x1) => { const v = []; for (let x = x0; x < x1; x++) v.push(g(y * w + x)); return pct(v); };
   let l = 0, r = w - 1, tp = 0, b = h - 1; const mxX = Math.round(w * 0.15), mxY = Math.round(h * 0.1);
   for (let k = 0; k < 3; k++) {
     while (l < mxX && col(l, tp, b + 1) < lim) l++;
@@ -916,13 +919,18 @@ function showPages() {
   if (has) hint.textContent = pagesHint();
 }
 // Vorschau: gescannte Seite gross ansehen (scrollbar), daneben tippen schliesst
-let pvOpen = false;
+let pvOpen = false, pvIdx = 0;
 function openPv(n) {
-  const p = pages[n]; if (!p) return;
+  const p = pages[n]; if (!p) return; pvIdx = n;
   if (!p.view) p.view = p.canvas.toDataURL('image/jpeg', 0.88);
   $s('scPvImg').src = p.view; $s('scPvCap').textContent = pages.length > 1 ? 'Seite ' + (n + 1) + ' von ' + pages.length : 'Gescannte Seite';
   $s('scPvBox').scrollTop = 0; $s('scPv').classList.add('on'); pvOpen = true; paused = true; shown = null; drawQuad(null);
 }
+$s('scPvRaw').addEventListener('click', e => { e.stopPropagation(); const p = pages[pvIdx]; if (!p || !p.raw) return;
+  p.raw.toBlob(async b => { const f = new File([b], 'originalfoto-' + Date.now() + '.jpg', { type: 'image/jpeg' });
+    try { if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: 'Originalfoto Scan' }); return; } } catch (err) { if (err && err.name === 'AbortError') return; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); }, 'image/jpeg', 0.9);
+});
 function closePv() { if (!pvOpen) return; $s('scPv').classList.remove('on'); pvOpen = false; resume(); }
 $s('scPv').addEventListener('click', e => { if (!$s('scPvBox').contains(e.target)) closePv(); });
 function resume() { if (pvOpen) return; paused = !stream; hist.length = 0; if (stream) hint.textContent = pages.length ? pagesHint() : 'Quittung ins Bild halten'; }
