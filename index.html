@@ -642,10 +642,7 @@ async function detectFrame() {
   }
   const d = sctx.getImageData(0, 0, w, h).data, g = new Uint8Array(w * h);
   for (let i = 0; i < w * h; i++) g[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8;
-  if (window.SLimg) {   // zweite Erkennung; die mit den besser passenden Kanten gewinnt (eine allein springt manchmal daneben)
-    let q2 = null; try { q2 = SLimg.detectQuad(g, w, h); } catch (e) {} if (!validQuad(q2)) q2 = null;
-    if (q2 && (!q || edgeFit(d, w, h, q2) > edgeFit(d, w, h, q) + 0.1)) q = q2;
-  }
+  if (!q && window.SLimg) { q = SLimg.detectQuad(g, w, h); if (!validQuad(q)) q = null; }
   // Nur ein Rahmen, den mehrere Bilder hintereinander bestätigen, zählt (Holzmaserung/Schatten fallen weg)
   const now0 = performance.now(), diag0 = Math.hypot(w, h);
   if (q) rawHist.push({ q, t: now0 });
@@ -658,7 +655,7 @@ async function detectFrame() {
   }
   let msg = 'Quittung ins Bild halten', good = false;
   if (cons) {
-    const qNow = q; q = cons;
+    q = cons;
     const area = polyArea(q) / (w * h), m = 0.012 * Math.max(w, h);
     const inside = q.every(([x, y]) => x > m && y > m && x < w - m && y < h - m);
     if (area < 0.12) msg = 'Näher heran';
@@ -670,10 +667,10 @@ async function detectFrame() {
       const med = [0, 1, 2, 3].map(i => [0, 1].map(k => { const v = hist.map(x => x.q[i][k]).sort((a, b) => a - b); return v[v.length >> 1]; }));
       const diag = Math.hypot(w, h), share = hist.filter(x => x.q.reduce((a, p, i) => a + dist(p, med[i]), 0) / 4 < diag * 0.035).length / hist.length;
       const stable = (hist.length >= 4 && share >= 0.7) || (now - firstSeen > 2500 && hist.length >= 4 && share >= 0.5);
-      const fit = edgeFit(d, w, h, med), moved = qNow.reduce((a, p, i) => a + dist(p, med[i]), 0) / 4 > diag * 0.04;   // aktuelles Bild muss zum Rahmen passen (sonst hinkt er beim Bewegen nach)
+      const fit = edgeFit(d, w, h, med);
       const shs = hist.map(x => x.sh).sort((a, b) => a - b), mSh = shs[shs.length >> 1] || 0;
       q = med;
-      if (!stable || moved) msg = 'Ruhig halten …';
+      if (!stable) msg = 'Ruhig halten …';
       else if (fit < 0.5) msg = 'Quittung ganz zeigen …';
       else if (sh < mSh * 0.7) msg = 'Scharfstellen …';
       else { good = true; msg = auto ? 'Bild wird aufgenommen' : 'Bereit – Auslöser drücken'; }
@@ -734,7 +731,7 @@ async function capture(qv, isAuto) {
   const fitA = Qa ? fitOn(full, W, H, Qa) : 0, fitD = Qd ? fitOn(full, W, H, Qd) : 0;
   if (Qd && (!Qa || fitD > fitA + 0.05 || (fitD >= fitA - 0.05 && polyArea(Qd) >= polyArea(Qa) && Qa.reduce((a, p, i) => a + dist(p, Qd[i]), 0) / 4 < Math.hypot(W, H) * 0.03))) Qa = Qd;
   const fitF = Qa === Qd ? fitD : fitA;
-  if (isAuto && fitF < 0.4) { hint.textContent = 'Nochmals – ruhig halten'; lastShot = null; hist.length = 0; holdMsg = performance.now() + 1000; paused = false; return; }
+  if (isAuto && fitF < 0.3) { hint.textContent = 'Nochmals – ruhig halten'; lastShot = null; hist.length = 0; holdMsg = performance.now() + 1000; paused = false; return; }
   const live = fitF >= 0.6;
   beep('shot'); $s('scFlash').style.opacity = '0.9'; setTimeout(() => $s('scFlash').style.opacity = '0', 180);
   $s('scDone').classList.add('on'); setTimeout(() => $s('scDone').classList.remove('on'), 1100);
@@ -1000,16 +997,12 @@ async function findOn(full, W, H) {
       if (r && r.success && r.corners) { const k = r.corners; q = [k.topLeft, k.topRight, k.bottomRight, k.bottomLeft].map(p => [p.x, p.y]); } } catch (e) { q = null; }
     if (!validQuad(q) || polyArea(q) < w * h * 0.12) q = null;
   }
-  // Mehrere Erkennungen sammeln; gewählt wird die, deren Kanten am besten auf echten Papier/Tisch-Grenzen liegen
-  const id = x.getImageData(0, 0, w, h).data, wm = whiteMap(id, w * h), ok = Q => Q && validQuad(Q) && polyArea(Q) >= w * h * 0.12 && polyArea(Q) <= w * h * 0.97;
-  const g = new Uint8Array(w * h); for (let i = 0; i < w * h; i++) g[i] = (id[i * 4] * 77 + id[i * 4 + 1] * 150 + id[i * 4 + 2] * 29) >> 8;
-  const cand = []; if (ok(q)) cand.push(q);
-  try { const pr = paperRect(wm, w, h); if (ok(pr)) cand.push(pr); } catch (e) {}
-  if (window.SLimg) { for (const m of [wm, g]) { try { const d2 = SLimg.detectQuad(m, w, h); if (ok(d2)) cand.push(d2); } catch (e) {} } }
-  if (!cand.length) return null;
-  const sc = Q => Q.map(([a, b]) => [a / s, b / s]);
-  let best = cand[0], bf = -1; for (const c2 of cand) { const f = fitOn(full, W, H, sc(c2)); if (f > bf + 0.02) { bf = f; best = c2; } }
-  q = best;
+  // Papierfläche über «hell und farblos» (weisses Papier vs. brauner Tisch) – zuverlässiger als nur Kanten
+  const wm = whiteMap(x.getImageData(0, 0, w, h).data, w * h);
+  let pr = null; try { pr = paperRect(wm, w, h); if (pr && (polyArea(pr) < w * h * 0.12 || polyArea(pr) > w * h * 0.97)) pr = null; } catch (e) { pr = null; }
+  if (!q && window.SLimg) { q = SLimg.detectQuad(wm, w, h); if (!validQuad(q) || polyArea(q) < w * h * 0.12) q = null; }
+  // Kantenergebnis nur nehmen, wenn es zur gefundenen Papierfläche passt (sonst hat es Tisch mitgenommen)
+  if (pr && (!q || Math.abs(polyArea(q) / polyArea(pr) - 1) > 0.12)) q = pr;
   return q && q.map(([a, b]) => [a / s, b / s]);
 }
 function stopCd() { if (cd) clearTimeout(cd); cd = null; }
