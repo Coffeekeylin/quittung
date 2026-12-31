@@ -463,7 +463,12 @@ if(TOK())start();else showTok();
 #scan .q.ok{color:#7dffa0}#scan .q.err{color:#ff8a80}#scan .q.run{color:#ffe27a}#scan .q.edit{color:#9fd3ff}
 #scan .bot{position:absolute;left:0;right:0;bottom:0;padding:10px 12px calc(env(safe-area-inset-bottom) + 16px);background:linear-gradient(#0000,#000c)}
 #scan .pages{display:flex;gap:6px;overflow-x:auto;margin-bottom:10px}
-#scan .pages img{height:70px;border-radius:6px;border:2px solid #fff}
+#scan .pages img{height:200px;border-radius:6px;border:2px solid #fff;cursor:pointer}
+#scan .pv{position:absolute;inset:0;z-index:5;background:#000c;display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px}
+#scan .pv.on{display:flex}
+#scan .pv .box{width:88%;max-height:76%;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;border-radius:14px;box-shadow:0 10px 40px #000a}
+#scan .pv .box img{display:block;width:100%;height:auto}
+#scan .pv .cap{font-size:14px;color:#ddd;text-align:center;pointer-events:none}
 #scan .row{display:flex;gap:10px;align-items:center;justify-content:center}
 #scan button{font:600 16px -apple-system,system-ui,sans-serif;border:0;border-radius:14px;padding:12px 14px;min-height:48px;background:#ffffff2e;color:#fff;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);cursor:pointer}
 #scan button.main{background:#1fbf5c}
@@ -479,6 +484,7 @@ if(TOK())start();else showTok();
 <canvas class="ov" id="scOv"></canvas>
 <div class="flash" id="scFlash"></div>
 <div class="done" id="scDone">✓</div>
+<div class="pv" id="scPv"><div class="cap" id="scPvCap"></div><div class="box" id="scPvBox"><img id="scPvImg" alt="Gescannte Seite"></div><div class="cap">Daneben tippen zum Schliessen</div></div>
 <div class="top"><div class="tbar"><button class="pill" id="scAuto" type="button">Auto an</button><button class="pill" id="scClose" type="button" aria-label="Scanner schliessen">✕</button></div><div class="hint" id="scHint">Kamera wird gestartet …</div><div class="queue" id="scQueue"></div></div>
 <div class="bot">
   <div class="pages" id="scPages"></div>
@@ -557,6 +563,7 @@ async function open() {
   }
 }
 function close() {
+  $s('scPv').classList.remove('on');
   stopCd(); if (pages.length) { const job = pages.map(p => p.canvas); pages = []; showPages(); if (window.SL) SL.addPages(job); }
   paused = true; running = false;
   // Kamera nur pausieren und erst nach 10 Minuten ganz freigeben: so fragt iOS beim nächsten Scan nicht erneut
@@ -694,7 +701,7 @@ async function capture(qv) {
     out = document.createElement('canvas'); out.width = ow; out.height = oh; out.getContext('2d').putImageData(new ImageData(px, ow, oh), 0, 0);
   }
   if (out !== full) { try { enhance(out); } catch (e) {} }
-  const th = document.createElement('canvas'), ts = 140 / out.height; th.width = Math.round(out.width * ts); th.height = 140; th.getContext('2d').drawImage(out, 0, 0, th.width, th.height);
+  const th = document.createElement('canvas'), ts = 400 / out.height; th.width = Math.round(out.width * ts); th.height = 400; th.getContext('2d').drawImage(out, 0, 0, th.width, th.height);
   pages.push({ canvas: out, thumb: th.toDataURL('image/jpeg', 0.6) });
   shown = null; showPages(); drawQuad(null);
   setTimeout(resume, 700);   // weiter scannen: nächste Seite oder Quittung wird dazugelegt
@@ -740,11 +747,15 @@ async function findOn(full, W, H) {
 function stopCd() { if (cd) clearTimeout(cd); cd = null; }
 function pagesHint() { return pages.length === 1 ? '1 Seite – nächste Seite hinlegen oder Übernehmen' : pages.length + ' Seiten – nächste Seite hinlegen oder Übernehmen'; }
 function showPages() {
-  $s('scPages').innerHTML = ''; pages.forEach(p => { const i = document.createElement('img'); i.src = p.thumb; i.alt = 'Seite'; $s('scPages').appendChild(i); });
+  $s('scPages').innerHTML = ''; pages.forEach((p, n) => { const i = document.createElement('img'); i.src = p.thumb; i.alt = 'Seite ' + (n + 1); i.addEventListener('click', () => openPv(n)); $s('scPages').appendChild(i); });
   const has = pages.length > 0; $s('scRowPages').classList.toggle('hide', !has);
   $s('scSend').textContent = has ? 'Übernehmen (' + pages.length + ')' : 'Übernehmen';
   if (has) hint.textContent = pagesHint();
 }
+// Vorschau: gescannte Seite gross ansehen, daneben tippen schliesst
+function openPv(n) { const p = pages[n]; if (!p) return; paused = true; $s('scPvImg').src = p.canvas.toDataURL('image/jpeg', 0.85); $s('scPvCap').textContent = pages.length > 1 ? 'Seite ' + (n + 1) + ' von ' + pages.length : 'Gescannte Seite'; $s('scPv').classList.add('on'); }
+function closePv() { if (!$s('scPv').classList.contains('on')) return; $s('scPv').classList.remove('on'); resume(); }
+$s('scPv').addEventListener('click', e => { if (!e.target.closest('#scPvBox')) closePv(); });
 function resume() { paused = !stream; hist.length = 0; if (stream) hint.textContent = pages.length ? pagesHint() : 'Quittung ins Bild halten'; }
 function finish() {
   stopCd(); const job = pages.map(p => p.canvas); pages = []; showPages();
