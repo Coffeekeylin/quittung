@@ -642,7 +642,10 @@ async function detectFrame() {
   }
   const d = sctx.getImageData(0, 0, w, h).data, g = new Uint8Array(w * h);
   for (let i = 0; i < w * h; i++) g[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8;
-  if (!q && window.SLimg) { q = SLimg.detectQuad(g, w, h); if (!validQuad(q)) q = null; }
+  if (window.SLimg) {   // zweite Erkennung; die mit den besser passenden Kanten gewinnt (eine allein springt manchmal daneben)
+    let q2 = null; try { q2 = SLimg.detectQuad(g, w, h); } catch (e) {} if (!validQuad(q2)) q2 = null;
+    if (q2 && (!q || edgeFit(d, w, h, q2) > edgeFit(d, w, h, q) + 0.1)) q = q2;
+  }
   // Nur ein Rahmen, den mehrere Bilder hintereinander bestätigen, zählt (Holzmaserung/Schatten fallen weg)
   const now0 = performance.now(), diag0 = Math.hypot(w, h);
   if (q) rawHist.push({ q, t: now0 });
@@ -997,12 +1000,16 @@ async function findOn(full, W, H) {
       if (r && r.success && r.corners) { const k = r.corners; q = [k.topLeft, k.topRight, k.bottomRight, k.bottomLeft].map(p => [p.x, p.y]); } } catch (e) { q = null; }
     if (!validQuad(q) || polyArea(q) < w * h * 0.12) q = null;
   }
-  // Papierfläche über «hell und farblos» (weisses Papier vs. brauner Tisch) – zuverlässiger als nur Kanten
-  const wm = whiteMap(x.getImageData(0, 0, w, h).data, w * h);
-  let pr = null; try { pr = paperRect(wm, w, h); if (pr && (polyArea(pr) < w * h * 0.12 || polyArea(pr) > w * h * 0.97)) pr = null; } catch (e) { pr = null; }
-  if (!q && window.SLimg) { q = SLimg.detectQuad(wm, w, h); if (!validQuad(q) || polyArea(q) < w * h * 0.12) q = null; }
-  // Kantenergebnis nur nehmen, wenn es zur gefundenen Papierfläche passt (sonst hat es Tisch mitgenommen)
-  if (pr && (!q || Math.abs(polyArea(q) / polyArea(pr) - 1) > 0.12)) q = pr;
+  // Mehrere Erkennungen sammeln; gewählt wird die, deren Kanten am besten auf echten Papier/Tisch-Grenzen liegen
+  const id = x.getImageData(0, 0, w, h).data, wm = whiteMap(id, w * h), ok = Q => Q && validQuad(Q) && polyArea(Q) >= w * h * 0.12 && polyArea(Q) <= w * h * 0.97;
+  const g = new Uint8Array(w * h); for (let i = 0; i < w * h; i++) g[i] = (id[i * 4] * 77 + id[i * 4 + 1] * 150 + id[i * 4 + 2] * 29) >> 8;
+  const cand = []; if (ok(q)) cand.push(q);
+  try { const pr = paperRect(wm, w, h); if (ok(pr)) cand.push(pr); } catch (e) {}
+  if (window.SLimg) { for (const m of [wm, g]) { try { const d2 = SLimg.detectQuad(m, w, h); if (ok(d2)) cand.push(d2); } catch (e) {} } }
+  if (!cand.length) return null;
+  const sc = Q => Q.map(([a, b]) => [a / s, b / s]);
+  let best = cand[0], bf = -1; for (const c2 of cand) { const f = fitOn(full, W, H, sc(c2)); if (f > bf + 0.02) { bf = f; best = c2; } }
+  q = best;
   return q && q.map(([a, b]) => [a / s, b / s]);
 }
 function stopCd() { if (cd) clearTimeout(cd); cd = null; }
