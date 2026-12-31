@@ -666,12 +666,10 @@ async function detectFrame() {
       hist.push({ q, sh, t: now }); while (hist.length && now - hist[0].t > 1500) hist.shift();
       const med = [0, 1, 2, 3].map(i => [0, 1].map(k => { const v = hist.map(x => x.q[i][k]).sort((a, b) => a - b); return v[v.length >> 1]; }));
       const diag = Math.hypot(w, h), share = hist.filter(x => x.q.reduce((a, p, i) => a + dist(p, med[i]), 0) / 4 < diag * 0.035).length / hist.length;
-      const stable = (hist.length >= 6 && share >= 0.75) || (now - firstSeen > 2500 && hist.length >= 6 && share >= 0.6);
-      const fit = edgeFit(d, w, h, med);
+      const stable = (hist.length >= 4 && share >= 0.7) || (now - firstSeen > 2500 && hist.length >= 4 && share >= 0.5);
       const shs = hist.map(x => x.sh).sort((a, b) => a - b), mSh = shs[shs.length >> 1] || 0;
       q = med;
       if (!stable) msg = 'Ruhig halten …';
-      else if (fit < 0.6) msg = 'Rahmen passt noch nicht – Beleg ganz zeigen, ruhig halten';
       else if (sh < mSh * 0.7) msg = 'Scharfstellen …';
       else { good = true; msg = auto ? 'Bild wird aufgenommen' : 'Bereit – Auslöser drücken'; }
     }
@@ -731,9 +729,6 @@ async function capture(qv, isAuto) {
   const fitA = Qa ? fitOn(full, W, H, Qa) : 0, fitD = Qd ? fitOn(full, W, H, Qd) : 0;
   if (Qd && (!Qa || fitD > fitA + 0.05 || (fitD >= fitA - 0.05 && polyArea(Qd) >= polyArea(Qa) && Qa.reduce((a, p, i) => a + dist(p, Qd[i]), 0) / 4 < Math.hypot(W, H) * 0.03))) Qa = Qd;
   const fitF = Qa === Qd ? fitD : fitA;
-  if (isAuto && fitF < 0.6) {   // automatisch ausgelöst, aber kein Rahmen passt aufs aufgenommene Bild → nicht speichern, nochmals versuchen
-    hint.textContent = 'Bewegt – bitte nochmals ruhig halten'; lastShot = null; hist.length = 0; holdMsg = performance.now() + 1500; paused = false; return;
-  }
   const live = fitF >= 0.6;
   beep('shot'); $s('scFlash').style.opacity = '0.9'; setTimeout(() => $s('scFlash').style.opacity = '0', 180);
   $s('scDone').classList.add('on'); setTimeout(() => $s('scDone').classList.remove('on'), 1100);
