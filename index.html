@@ -914,14 +914,14 @@ function woodFit(cv) {
   const d = x.getImageData(0, 0, w, h).data, Wd = new Uint8Array(w * h);
   const cs = []; for (let y = Math.round(h * 0.3); y < h * 0.7; y += 2) for (let X = Math.round(w * 0.3); X < w * 0.7; X += 2) { const i = (y * w + X) * 4; cs.push(d[i] - d[i + 2]); }
   cs.sort((p, q) => p - q); const thr = Math.max(40, (cs[cs.length >> 1] || 0) + 35);
-  for (let i = 0; i < w * h; i++) { const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2]; Wd[i] = (r - b > thr && r >= g) ? 1 : 0; }
+  for (let i = 0; i < w * h; i++) { const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2]; Wd[i] = (r - b > thr && r >= g && r * 0.3 + g * 0.59 + b * 0.11 > 110) ? 1 : 0; }   // Holz: farbig und hell (brauner Thermodruck ist dunkel)
   // scan: Linie von aussen nach innen, Position der Kante (0 = kein Holz)
-  const edge = (get, n) => { let k = 0; while (k < 5 && !get(k)) k++; if (k >= 5) return 0; while (k < n && !(!get(k) && !get(k + 1) && !get(k + 2))) k++; return k >= n ? -1 : k; };
+  const edge = (get, n) => { let k = 0; while (k < 5 && !get(k)) k++; if (k >= 5) return 0; while (k < n && !(!get(k) && !get(k + 1) && !get(k + 2))) k++; if (k >= n) return -1; let m = 0; for (let j = 0; j < k; j++) m += get(j); return m >= 0.85 * k ? k : 0; };   // Holzband muss dicht sein (Schrift hat Lücken)
   const lsq = P => { const n = P.length, mt = P.reduce((a, p) => a + p[0], 0) / n, mv = P.reduce((a, p) => a + p[1], 0) / n;
     let sxy = 0, sxx = 0; for (const p of P) { sxy += (p[0] - mt) * (p[1] - mv); sxx += (p[0] - mt) ** 2; } const a = sxx ? sxy / sxx : 0; return [a, mv - a * mt]; };
   const fit = (pts) => { // Gerade nur durch die Stellen mit sichtbarem Holz; danach so weit nach innen, dass ~90 % des Holzes weg ist
     const pos = pts.filter(p => p[1] > 0);
-    if (pts.some(p => p[1] < 0) || pos.length < Math.max(8, pts.length * 0.12)) return null;
+    if (pts.some(p => p[1] < 0) || pos.length < Math.max(8, pts.length * 0.2)) return null;
     let P = pos, f = lsq(P);
     for (let it = 0; it < 4; it++) { const Q = P.filter(p => Math.abs(p[1] - (f[0] * p[0] + f[1])) <= 3); if (Q.length < 8 || Q.length === P.length) break; P = Q; f = lsq(P); }
     if (P.length < pos.length * 0.5) return null;
