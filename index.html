@@ -484,7 +484,7 @@ if(TOK()){start();if(LS.get('camstart','1')==='1')setTimeout(()=>window.SLscan&&
 #scan .pages img{cursor:pointer}
 #scan .pv{position:absolute;inset:0;z-index:5;background:#000b;display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px}
 #scan .pv.on{display:flex}
-#scan .pv .box{width:88%;height:74%;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;background:#fff;border-radius:14px;box-shadow:0 10px 40px #000a}
+#scan .pv .box{width:88%;height:auto;max-height:74%;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;background:transparent;border-radius:14px;box-shadow:0 10px 40px #000a}
 #scan .pv .box img{display:block;width:100%;height:auto}
 #scan .pv .cap{font-size:14px;color:#ddd;text-align:center;pointer-events:none}
 </style>
