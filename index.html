@@ -102,19 +102,17 @@ header.band{padding-top:calc(env(safe-area-inset-top) + clamp(20px,4vw,48px))}
 <section class="band" id="settings"><div class="wrap"><div class="card">
   <h2>Einstellungen</h2>
   <p>Die Schlüssel bleiben in deinem Google-Konto und werden nie angezeigt. Diese App gibt es nur unter dieser Adresse; auf dem iPhone über «Teilen › Zum Home-Bildschirm».</p>
-  <div class="acts" style="margin:6px 0 14px"><button class="btn" id="sReload" type="button" style="background:#2f7df6;color:#fff;border-color:#2f7df6">↻ App aktualisieren</button></div>
   <div class="row"><label class="l" for="sBexio">bexio-Zugangsschlüssel (Personal Access Token)</label><input class="i" id="sBexio" type="password" autocomplete="off"><div class="small" id="sBexioInfo"></div></div>
   <div class="row"><label class="l" for="sAI">Anthropic-API-Schlüssel</label><input class="i" id="sAI" type="password" autocomplete="off"><div class="small" id="sAIInfo"></div></div>
   <div class="acts" style="margin-bottom:18px"><button class="btn go" id="sSave">Schlüssel speichern</button><button class="btn" id="sTest">bexio-Verbindung testen</button></div>
   <div class="small" id="sTestInfo" style="margin-bottom:14px"></div>
   <div class="row"><label class="l" for="sCash">Zahlungskonto für «Bar»</label><select class="i" id="sCash"></select></div>
   <div class="row"><label class="l" for="sBank">Zahlungskonto für «Karte» und «TWINT»</label><select class="i" id="sBank"></select></div>
-  <input type="checkbox" id="sGray" hidden>
+  <label class="chk"><input type="checkbox" id="sGray"> Archivbild in Graustufen speichern (kleiner, für Thermobons ideal)</label>
   <label class="chk"><input type="checkbox" id="sNoVat"> Saldo-/Pauschalsteuersatz: immer ohne Vorsteuer buchen (V00)</label>
   <div class="acts"><button class="btn go" id="sSave2">Speichern</button></div>
   <div style="margin:18px 0;padding:14px;border:1px solid #ffffff22;border-radius:12px"><div class="l" style="font-weight:600;margin-bottom:6px">ePost eArchiv (GeBüV-konform)</div><div class="small" style="margin-bottom:8px">Jeder gespeicherte Beleg wird zusätzlich ins ePost eArchiv hochgeladen. Abgelegt wird im Ordner des Belegmonats (z. B. «Scan &amp; Lay › 2026 › 2026-12»), sonst im Jahresordner oder in «Scan &amp; Lay». Die Monatsordner legst du im eArchiv selbst an.</div><div class="row"><label class="l" for="sEpKey">ePost API-Schlüssel (Rolle «ePost Briefkasten»)</label><input class="i" id="sEpKey" type="password" autocomplete="off" placeholder="nur zum Ändern ausfüllen"><div class="small" id="sEpInfo"></div></div><label class="chk"><input type="checkbox" id="sEpOn"> Belege ins eArchiv hochladen</label><div class="acts"><button class="btn go" id="sEpSave">ePost speichern</button><button class="btn" id="sEpTest">Verbindung testen</button></div></div>
   <label class="chk"><input type="checkbox" id="sAuto"> Nach dem Scan automatisch in bexio speichern (sonst erst prüfen)</label>
-  <label class="chk"><input type="checkbox" id="sCam"> Beim Öffnen der App gleich die Kamera starten</label>
   <div class="row" style="margin-top:18px"><label class="l" for="sScan">Zugangsschlüssel (für weitere Geräte, z. B. das iPhone deiner Frau)</label><input class="i" id="sScan" readonly><div class="acts"><button class="btn" id="sScanCopy">Kopieren</button></div></div>
   <p style="margin-top:18px" id="sLinks"></p>
 </div></div></section>
@@ -156,7 +154,7 @@ function fillSettings(){
   const banks=(S.setup.banks||[]);
   const o=v=>'<option value="">– keins –</option>'+banks.map(b=>`<option value="${esc(b.id)}"${String(b.id)===String(v)?' selected':''}>${esc(b.name+(b.no?' · '+b.no:''))}</option>`).join('');
   $('sCash').innerHTML=o(s.cashId);$('sBank').innerHTML=o(s.bankId);
-  $('sGray').checked=!!s.gray;$('sEpOn').checked=!!s.epostOn;$('sEpInfo').innerHTML=s.hasEpost?'<span class="good">Schlüssel eingetragen</span>':'<span class="bad">Noch nicht eingetragen</span>';$('sAuto').checked=LS.get('autosave','0')==='1';$('sCam').checked=LS.get('camstart','1')==='1';$('sScan').value=s.scanToken||'';$('sNoVat').checked=!!s.noVat;
+  $('sGray').checked=!!s.gray;$('sEpOn').checked=!!s.epostOn;$('sEpInfo').innerHTML=s.hasEpost?'<span class="good">Schlüssel eingetragen</span>':'<span class="bad">Noch nicht eingetragen</span>';$('sAuto').checked=LS.get('autosave','0')==='1';$('sScan').value=s.scanToken||'';$('sNoVat').checked=!!s.noVat;
   const L=s.links||{};
   $('sLinks').innerHTML=(L.archive?`<a href="${esc(L.archive)}" target="_blank" rel="noopener">Belegarchiv im Drive öffnen</a>`:'Das Archiv wird beim ersten Speichern angelegt.')+(L.log?` · <a href="${esc(L.log)}" target="_blank" rel="noopener">Protokoll öffnen</a>`:'');
 }
@@ -179,11 +177,6 @@ $('sTest').addEventListener('click',async()=>{
     $('sTestInfo').innerHTML=`<span class="good">Verbunden.</span> ${r.accounts} Aufwandkonten, ${r.taxes} MWST-Codes, ${r.banks.length} Zahlungskonten geladen.`}
   catch(e){$('sTestInfo').innerHTML='<span class="bad">'+esc(e.message)+'</span>'}});
 $('sScanCopy').addEventListener('click',async e=>{try{await navigator.clipboard.writeText($('sScan').value);e.target.textContent='Kopiert'}catch(err){$('sScan').select();e.target.textContent='Markiert – bitte kopieren'}setTimeout(()=>e.target.textContent='Kopieren',2000)});
-$('sAuto').addEventListener('change',e=>{LS.set('autosave',e.target.checked?'1':'0')});
-$('sCam').addEventListener('change',e=>{LS.set('camstart',e.target.checked?'1':'0')});
-$('sReload').addEventListener('click',async e=>{e.target.disabled=true;e.target.textContent='Lade neueste Version …';
-  try{if(window.caches)for(const k of await caches.keys())await caches.delete(k)}catch(x){}
-  location.replace(location.pathname+'?v='+Date.now())});
 $('sEpSave').addEventListener('click',async e=>{const b=e.target;b.disabled=true;b.textContent='Speichere …';
   try{S.settings=await run('saveSettings',{epostKey:$('sEpKey').value,epostOn:$('sEpOn').checked});$('sEpKey').value='';fillSettings();b.textContent='Gespeichert'}
   catch(x){b.textContent='Fehler';alert(x.message)}finally{setTimeout(()=>{b.disabled=false;b.textContent='ePost speichern'},1500)}});
@@ -253,7 +246,7 @@ function prepare(src,noCrop){
   const s=400/Math.max(W,H),w=Math.max(1,Math.round(W*s)),h=Math.max(1,Math.round(H*s));
   const sm=document.createElement('canvas');sm.width=w;sm.height=h;const sx=sm.getContext('2d');sx.drawImage(full,0,0,w,h);
   const d=sx.getImageData(0,0,w,h).data,g=new Uint8Array(w*h);for(let i=0;i<w*h;i++)g[i]=Math.round(d[i*4]*.299+d[i*4+1]*.587+d[i*4+2]*.114);
-  const q=(window.SLdq||detectQuad)(g,w,h);if(!q)return {canvas:full,cropped:false};
+  const q=detectQuad(g,w,h);if(!q)return {canvas:full,cropped:false};
   const Q=q.map(([x,y])=>[x*W/w,y*H/h]);let [ow,oh]=quadSize(Q);
   const k=Math.min(1,2400/Math.max(ow,oh));ow=Math.max(1,Math.round(ow*k));oh=Math.max(1,Math.round(oh*k));
   const out=warp(fx.getImageData(0,0,W,H).data,W,H,Q,ow,oh);
@@ -322,11 +315,11 @@ async function work(it){
       const prep=it.canvases?{canvas:it.canvases[i],cropped:true}:prepare(await decode(files[i]),it.noCrop);cropped=cropped||prep.cropped;
       if(sharpness(prep.canvas)<20)blurry=true;
       smalls.push(await render(prep.canvas,1600,.72,false));
-      archs.push(n>1?await render(prep.canvas,2000,.72,false):await render(prep.canvas,2200,.76,false));
+      archs.push(n>1?await render(prep.canvas,2000,.72,!!S.settings.gray):await render(prep.canvas,2200,.76,!!S.settings.gray));
     }
     it.cropped=cropped;it.blurry=blurry;it.pages=n;
     let arch=archs[0];it.mime='image/jpeg';
-    {arch=await makePdf(archs);it.mime='application/pdf'}
+    if(n>1||it.canvases){arch=await makePdf(archs);it.mime='application/pdf'}
     it.url=URL.createObjectURL(smalls[0]);it.kb=arch.size/1024;
     const sb=[];for(const s of smalls)sb.push(await b64(s));it.smallB64=sb.length>1?sb:sb[0];it.archB64=await b64(arch);
     it.ms.shrink=performance.now()-it.t0;it.status='read';draw(it);
@@ -448,7 +441,7 @@ $('scanBtn').addEventListener('click',()=>{if(!TOK()){showTok();return}window.SL
 function showTok(msg){$('tokIn').value=TOK();$('tokErr').textContent=msg||'';$('tokset').classList.add('on')}
 $('tokSave').addEventListener('click',async()=>{const t=$('tokIn').value.trim();if(!t)return;LS.set('token',t);$('tokErr').textContent='Prüfe …';
   try{S=await run1('getStart');$('tokset').classList.remove('on');note();fillSettings()}catch(e){$('tokErr').textContent=e.message}});
-if(TOK()){start();if(LS.get('camstart','1')==='1')setTimeout(()=>window.SLscan&&SLscan.open(),150)}else showTok();
+if(TOK())start();else showTok();
 }
 </script>
 <div id="scan" aria-modal="true" role="dialog" aria-label="Quittung scannen">
@@ -470,7 +463,7 @@ if(TOK()){start();if(LS.get('camstart','1')==='1')setTimeout(()=>window.SLscan&&
 #scan .q.ok{color:#7dffa0}#scan .q.err{color:#ff8a80}#scan .q.run{color:#ffe27a}#scan .q.edit{color:#9fd3ff}
 #scan .bot{position:absolute;left:0;right:0;bottom:0;padding:10px 12px calc(env(safe-area-inset-bottom) + 16px);background:linear-gradient(#0000,#000c)}
 #scan .pages{display:flex;gap:6px;overflow-x:auto;margin-bottom:10px}
-#scan .pages img{height:200px;border-radius:6px;border:2px solid #fff}
+#scan .pages img{height:70px;border-radius:6px;border:2px solid #fff}
 #scan .row{display:flex;gap:10px;align-items:center;justify-content:center}
 #scan button{font:600 16px -apple-system,system-ui,sans-serif;border:0;border-radius:14px;padding:12px 14px;min-height:48px;background:#ffffff2e;color:#fff;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);cursor:pointer}
 #scan button.main{background:#1fbf5c}
@@ -481,18 +474,11 @@ if(TOK()){start();if(LS.get('camstart','1')==='1')setTimeout(()=>window.SLscan&&
 #scan .done{position:absolute;left:50%;top:42%;width:150px;height:150px;margin:-75px 0 0 -75px;border-radius:50%;background:#1fbf5c;display:flex;align-items:center;justify-content:center;font-size:90px;font-weight:700;color:#fff;box-shadow:0 10px 40px #0008;opacity:0;transform:scale(.5);transition:opacity .2s,transform .25s;pointer-events:none}
 #scan .done.on{opacity:1;transform:scale(1)}
 #scan .flash{transition:opacity .4s}
-#scan .pages img{cursor:pointer}
-#scan .pv{position:absolute;inset:0;z-index:5;background:#000b;display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px}
-#scan .pv.on{display:flex}
-#scan .pv .box{width:88%;height:74%;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;background:#fff;border-radius:14px;box-shadow:0 10px 40px #000a}
-#scan .pv .box img{display:block;width:100%;height:auto}
-#scan .pv .cap{font-size:14px;color:#ddd;text-align:center;pointer-events:none}
 </style>
 <video id="scVideo" playsinline muted autoplay></video>
 <canvas class="ov" id="scOv"></canvas>
 <div class="flash" id="scFlash"></div>
 <div class="done" id="scDone">✓</div>
-<div class="pv" id="scPv"><div class="cap" id="scPvCap"></div><div class="box" id="scPvBox"><img id="scPvImg" alt="Gescannte Seite"></div><div class="cap">Daneben tippen zum Schliessen</div></div>
 <div class="top"><div class="tbar"><button class="pill" id="scAuto" type="button">Auto an</button><button class="pill" id="scClose" type="button" aria-label="Scanner schliessen">✕</button></div><div class="hint" id="scHint">Kamera wird gestartet …</div><div class="queue" id="scQueue"></div></div>
 <div class="bot">
   <div class="pages" id="scPages"></div>
@@ -571,7 +557,6 @@ async function open() {
   }
 }
 function close() {
-  $s('scPv').classList.remove('on'); pvOpen = false;
   stopCd(); if (pages.length) { const job = pages.map(p => p.canvas); pages = []; showPages(); if (window.SL) SL.addPages(job); }
   paused = true; running = false;
   // Kamera nur pausieren und erst nach 10 Minuten ganz freigeben: so fragt iOS beim nächsten Scan nicht erneut
@@ -581,8 +566,7 @@ function close() {
 }
 let stopTimer = null;
 function stopCam() { clearTimeout(stopTimer); if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null; }
-window.SLscan = { open, close, _t: { noCut, edgeCut, paperRect, trimBg, refine, whiteMap, findOn } };
-window.SLdq = (g, w, h) => { const q = SLimg.detectQuad(g, w, h); return q && validQuad(q) ? q : paperRect(g, w, h); };
+window.SLscan = { open, close };
 
 function mapper() {
   const vw = video.videoWidth, vh = video.videoHeight, W = innerWidth, H = innerHeight, s = Math.max(W / vw, H / vh);
@@ -701,151 +685,19 @@ async function capture(qv) {
   let Qd = null;
   try { Qd = await findOn(full, W, H); } catch (e) { Qd = null; }
   let Qa = qv ? qv.map(([x, y]) => [x * S, y * S]) : null;
-  // Bei zwei ähnlichen Ergebnissen das grössere nehmen: lieber etwas Rand als abgeschnittene Schrift
-  if (Qd && (!Qa || (Qa.reduce((a, p, i) => a + dist(p, Qd[i]), 0) / 4 < Math.hypot(W, H) * 0.08 && polyArea(Qd) >= polyArea(Qa)))) Qa = Qd;
+  if (Qd && (!Qa || Qa.reduce((a, p, i) => a + dist(p, Qd[i]), 0) / 4 < Math.hypot(W, H) * 0.08)) Qa = Qd;
   if (Qa && window.SLimg) {
     const Q = Qa, c = Q.reduce((a, p) => [a[0] + p[0] / 4, a[1] + p[1] / 4], [0, 0]);
-    let Qi = Q.map(([x, y]) => [x - (c[0] - x) * 0.008, y - (c[1] - y) * 0.005]);   // minimaler Rand; angeschnittene Schrift korrigiert noCut()
-    try { Qi = noCut(fx.getImageData(0, 0, W, H).data, W, H, Qi); } catch (e) {}
+    const Qi = Q.map(([x, y]) => [x - (c[0] - x) * 0.025, y - (c[1] - y) * 0.012]);   // etwas Rand dazu: Quittungen sind oft bis zum Rand bedruckt
     let [ow, oh] = SLimg.quadSize(Qi); const k = Math.min(1, 2200 / Math.max(ow, oh)); ow = Math.max(1, Math.round(ow * k)); oh = Math.max(1, Math.round(oh * k));
     const px = SLimg.warp(fx.getImageData(0, 0, W, H).data, W, H, Qi, ow, oh);
     out = document.createElement('canvas'); out.width = ow; out.height = oh; out.getContext('2d').putImageData(new ImageData(px, ow, oh), 0, 0);
   }
-  if (out !== full) { try { out = refine(out); } catch (e) {} try { out = trimBg(out); } catch (e) {} try { enhance(out); } catch (e) {} }
-  const th = document.createElement('canvas'), ts = 400 / out.height; th.width = Math.round(out.width * ts); th.height = 400; th.getContext('2d').drawImage(out, 0, 0, th.width, th.height);
+  if (out !== full) { try { enhance(out); } catch (e) {} }
+  const th = document.createElement('canvas'), ts = 140 / out.height; th.width = Math.round(out.width * ts); th.height = 140; th.getContext('2d').drawImage(out, 0, 0, th.width, th.height);
   pages.push({ canvas: out, thumb: th.toDataURL('image/jpeg', 0.6) });
   shown = null; showPages(); drawQuad(null);
   setTimeout(resume, 700);   // weiter scannen: nächste Seite oder Quittung wird dazugelegt
-}
-// Rückfall: hellstes grosses Feld (Papier) suchen und das kleinste umschliessende, gedrehte Rechteck nehmen – richtet auch gebogene Belege gerade
-function paperRect(g, w, h) {
-  const n = w * h, hist = new Array(256).fill(0); for (let i = 0; i < n; i++) hist[g[i]]++;
-  let sumAll = 0; for (let t = 0; t < 256; t++) sumAll += t * hist[t];
-  let wb = 0, sb = 0, best = 0, thr = 128;
-  for (let t = 0; t < 256; t++) { wb += hist[t]; if (!wb) continue; const wf = n - wb; if (!wf) break; sb += t * hist[t]; const mb = sb / wb, mf = (sumAll - sb) / wf, v = wb * wf * (mb - mf) * (mb - mf); if (v > best) { best = v; thr = t; } }
-  const m = new Uint8Array(n); for (let i = 0; i < n; i++) m[i] = g[i] > thr ? 1 : 0;
-  const lab = new Int32Array(n), st = new Int32Array(n); let topL = 0, topN = 0, L = 0;
-  for (let i = 0; i < n; i++) { if (!m[i] || lab[i]) continue; L++; let sp = 0, cnt = 0; st[sp++] = i; lab[i] = L;
-    while (sp) { const p = st[--sp], py = (p / w) | 0, px = p - py * w; cnt++;
-      if (px > 0 && m[p - 1] && !lab[p - 1]) { lab[p - 1] = L; st[sp++] = p - 1; } if (px < w - 1 && m[p + 1] && !lab[p + 1]) { lab[p + 1] = L; st[sp++] = p + 1; }
-      if (py > 0 && m[p - w] && !lab[p - w]) { lab[p - w] = L; st[sp++] = p - w; } if (py < h - 1 && m[p + w] && !lab[p + w]) { lab[p + w] = L; st[sp++] = p + w; } }
-    if (cnt > topN) { topN = cnt; topL = L; } }
-  if (!topL || topN < n * 0.05 || topN > n * 0.95) return null;
-  const pts = [];
-  for (let y = 0; y < h; y++) { let a = -1, b = -1; for (let x = 0; x < w; x++) if (lab[y * w + x] === topL) { if (a < 0) a = x; b = x; } if (a >= 0) { pts.push([a, y], [b + 1, y + 1]); } }
-  pts.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
-  const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
-  const lo = [], up = [];
-  for (const p of pts) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
-  for (let i = pts.length - 1; i >= 0; i--) { const p = pts[i]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], p) <= 0) up.pop(); up.push(p); }
-  const hull = lo.slice(0, -1).concat(up.slice(0, -1)); if (hull.length < 3) return null;
-  let bestA = Infinity, box = null;
-  for (let i = 0; i < hull.length; i++) {
-    const p = hull[i], q = hull[(i + 1) % hull.length], len = Math.hypot(q[0] - p[0], q[1] - p[1]); if (!len) continue;
-    const ux = (q[0] - p[0]) / len, uy = (q[1] - p[1]) / len;
-    let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
-    for (const r of hull) { const a = r[0] * ux + r[1] * uy, b = -r[0] * uy + r[1] * ux; if (a < a0) a0 = a; if (a > a1) a1 = a; if (b < b0) b0 = b; if (b > b1) b1 = b; }
-    const area = (a1 - a0) * (b1 - b0);
-    if (area < bestA) { bestA = area; box = [[a0, b0], [a1, b0], [a1, b1], [a0, b1]].map(([a, b]) => [a * ux - b * uy, a * uy + b * ux]); }
-  }
-  if (!box) return null;
-  // Schräg fotografiert (Trapez)? Statt Rechteck die grösste Vierecks-Form im Umriss suchen – so wird die Perspektive nachher gerade gerechnet
-  try {
-    const N = hull.length, area4 = ix => { let a = 0; for (let j = 0; j < 4; j++) { const p = hull[ix[j]], q = hull[ix[(j + 1) % 4]]; a += p[0] * q[1] - q[0] * p[1]; } return Math.abs(a) / 2; };
-    let ix = box.map(c => { let bi = 0, bd = Infinity; hull.forEach((p, i) => { const d = (p[0] - c[0]) ** 2 + (p[1] - c[1]) ** 2; if (d < bd) { bd = d; bi = i; } }); return bi; });
-    for (let round = 0; round < 4; round++) for (let j = 0; j < 4; j++) { let bA = area4(ix), bI = ix[j]; for (let i = 0; i < N; i++) { const t = ix.slice(); t[j] = i; const A = area4(t); if (A > bA) { bA = A; bI = i; } } ix[j] = bI; }
-    const quad = ix.map(i => hull[i]);
-    if (new Set(ix).size === 4 && area4(ix) > bestA * 0.82) box = quad;
-  } catch (e) {}
-  // Ecken ordnen: oben-links, oben-rechts, unten-rechts, unten-links (Hochformat bevorzugt)
-  const cx = box.reduce((s, p) => s + p[0], 0) / 4, cy = box.reduce((s, p) => s + p[1], 0) / 4;
-  const ang = p => Math.atan2(p[1] - cy, p[0] - cx);
-  box.sort((p, q) => ang(p) - ang(q));   // im Uhrzeigersinn (y nach unten)
-  let k = 0, bs = Infinity; box.forEach((p, i) => { const v = p[0] + p[1]; if (v < bs) { bs = v; k = i; } });
-  return [0, 1, 2, 3].map(i => box[(k + i) % 4]);
-}
-// «Wie weiss ist das Pixel?» hell UND farblos → hoch; braunes Holz, Schatten → tief
-function whiteMap(d, n) {
-  const g = new Uint8Array(n);
-  for (let i = 0; i < n; i++) {
-    const r = d[i * 4], gg = d[i * 4 + 1], b = d[i * 4 + 2], mx = Math.max(r, gg, b), mn = Math.min(r, gg, b);
-    const lum = r * 0.299 + gg * 0.587 + b * 0.114, sat = mx ? (mx - mn) / mx : 0;
-    // Gelbliches Licht (Lampe/Sonne) auf hellem Papier ist kein Tisch: Gelbton bei hoher Helligkeit kaum bestrafen
-    const hue = mx === r && mx > mn ? 60 * (gg - b) / (mx - mn) : 0, warm = r === mx && hue >= 38 && lum > 165;
-    g[i] = Math.max(0, Math.min(255, lum * (1 - (warm ? 0.5 : 2.2) * sat)));
-  }
-  return g;
-}
-// Zweiter Durchgang auf dem entzerrten Bild: Papier nochmals suchen (gedrehtes Rechteck) und Tischreste wegschneiden
-function refine(cv) {
-  const W = cv.width, H = cv.height, s = Math.min(1, 600 / Math.max(W, H)), w = Math.round(W * s), h = Math.round(H * s);
-  const t = document.createElement('canvas'); t.width = w; t.height = h; const tx = t.getContext('2d'); tx.drawImage(cv, 0, 0, w, h);
-  const g = whiteMap(tx.getImageData(0, 0, w, h).data, w * h);
-  let q = paperRect(g, w, h);
-  if (!q) return cv;
-  const a = polyArea(q) / (w * h);
-  if (a > 0.985 || a < 0.6) return cv;   // schon sauber – oder Erkennung unsicher
-  const qc = q.reduce((m, p) => [m[0] + p[0] / 4, m[1] + p[1] / 4], [0, 0]);
-  q = q.map(([x, y]) => [Math.min(W - 1, Math.max(0, (x - (qc[0] - x) * 0.01) / s)), Math.min(H - 1, Math.max(0, (y - (qc[1] - y) * 0.006) / s))]);
-  const full = cv.getContext('2d').getImageData(0, 0, W, H).data;
-  try { q = noCut(full, W, H, q); } catch (e) {}
-  let [ow, oh] = SLimg.quadSize(q); ow = Math.max(1, Math.round(ow)); oh = Math.max(1, Math.round(oh));
-  const px = SLimg.warp(full, W, H, q, ow, oh);
-  const o = document.createElement('canvas'); o.width = ow; o.height = oh; o.getContext('2d').putImageData(new ImageData(px, ow, oh), 0, 0);
-  return o;
-}
-// Ränder entfernen, die überwiegend Tisch/Hintergrund sind (Spalte/Zeile deutlich dunkler als das Papier)
-function trimBg(cv) {
-  const W = cv.width, H = cv.height, s = Math.min(1, 500 / Math.max(W, H)), w = Math.max(10, Math.round(W * s)), h = Math.max(10, Math.round(H * s));
-  const t = document.createElement('canvas'); t.width = w; t.height = h; const tx = t.getContext('2d'); tx.drawImage(cv, 0, 0, w, h);
-  const wmap = whiteMap(tx.getImageData(0, 0, w, h).data, w * h), g = i => wmap[i];
-  const mid = []; for (let y = Math.floor(h * 0.3); y < h * 0.7; y += 2) for (let x = Math.floor(w * 0.3); x < w * 0.7; x += 2) mid.push(g(y * w + x));
-  mid.sort((a, b) => a - b); const paper = mid[Math.floor(mid.length * 0.9)] || 255, lim = paper * 0.72;
-  const col = (x, y0, y1) => { let s2 = 0; for (let y = y0; y < y1; y++) s2 += g(y * w + x); return s2 / Math.max(1, y1 - y0); };
-  const row = (y, x0, x1) => { let s2 = 0; for (let x = x0; x < x1; x++) s2 += g(y * w + x); return s2 / Math.max(1, x1 - x0); };
-  let l = 0, r = w - 1, tp = 0, b = h - 1; const mxX = Math.round(w * 0.15), mxY = Math.round(h * 0.1);
-  for (let k = 0; k < 3; k++) {
-    while (l < mxX && col(l, tp, b + 1) < lim) l++;
-    while (w - 1 - r < mxX && col(r, tp, b + 1) < lim) r--;
-    while (tp < mxY && row(tp, l, r + 1) < lim) tp++;
-    while (h - 1 - b < mxY && row(b, l, r + 1) < lim) b--;
-  }
-  if (!l && r === w - 1 && !tp && b === h - 1) return cv;
-  const X = Math.floor(l / s), Y = Math.floor(tp / s), X2 = Math.ceil((r + 1) / s), Y2 = Math.ceil((b + 1) / s);
-  const o = document.createElement('canvas'); o.width = Math.max(1, Math.min(W, X2) - X); o.height = Math.max(1, Math.min(H, Y2) - Y);
-  o.getContext('2d').drawImage(cv, X, Y, o.width, o.height, 0, 0, o.width, o.height);
-  return o;
-}
-// Schneidet der Rand durch Schrift? Dann die betroffene Seite schrittweise nach aussen schieben.
-function edgeCut(px, w, h) {
-  const g = i => px[i * 4] * 0.299 + px[i * 4 + 1] * 0.587 + px[i * 4 + 2] * 0.114;
-  const mid = []; for (let y = Math.floor(h * 0.3); y < h * 0.7; y += 3) for (let x = Math.floor(w * 0.3); x < w * 0.7; x += 3) mid.push(g(y * w + x));
-  mid.sort((a, b) => a - b); const paper = mid[Math.floor(mid.length * 0.9)] || 255, dark = paper * 0.62;
-  const sx = Math.max(2, Math.round(w * 0.018)), sy = Math.max(2, Math.round(h * 0.01));
-  const frac = (x0, x1, y0, y1) => { let n = 0, d = 0; for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { n++; if (g(y * w + x) < dark) d++; } return n ? d / n : 0; };
-  // längster dunkler Lauf entlang der Kante: Tisch/Hintergrund = lang, Schrift = kurz
-  const runV = (x0, x1) => { let mx = 0; for (let x = x0; x < x1; x++) { let r = 0; for (let y = 0; y < h; y++) { if (g(y * w + x) < dark) { if (++r > mx) mx = r; } else r = 0; } } return mx / h; };
-  const runH = (y0, y1) => { let mx = 0; for (let y = y0; y < y1; y++) { let r = 0; for (let x = 0; x < w; x++) { if (g(y * w + x) < dark) { if (++r > mx) mx = r; } else r = 0; } } return mx / w; };
-  const cut = (f, run) => f > 0.004 && f < 0.45 && run < 0.06;   // einzelne Schriftstriche, aber kein Tischrand
-  return { l: cut(frac(0, sx, sy, h - sy), runV(0, sx)), r: cut(frac(w - sx, w, sy, h - sy), runV(w - sx, w)),
-           t: cut(frac(sx, w - sx, 0, sy), runH(0, sy)), b: cut(frac(sx, w - sx, h - sy, h), runH(h - sy, h)) };
-}
-function noCut(data, W, H, Q) {
-  const clamp = p => [Math.min(W - 1, Math.max(0, p[0])), Math.min(H - 1, Math.max(0, p[1]))];
-  const push = (q, a, b, from, to, e) => { q[a] = clamp([q[a][0] + (q[a][0] - q[from][0]) * e, q[a][1] + (q[a][1] - q[from][1]) * e]); q[b] = clamp([q[b][0] + (q[b][0] - q[to][0]) * e, q[b][1] + (q[b][1] - q[to][1]) * e]); };
-  let q = Q.map(p => p.slice());
-  for (let n = 0; n < 8; n++) {
-    let [w, h] = SLimg.quadSize(q); const k = 420 / Math.max(w, h); w = Math.max(20, Math.round(w * k)); h = Math.max(20, Math.round(h * k));
-    const c = edgeCut(SLimg.warp(data, W, H, q, w, h), w, h);
-    if (!c.l && !c.r && !c.t && !c.b) break;
-    const before = JSON.stringify(q);
-    if (c.l) push(q, 0, 3, 1, 2, 0.04);
-    if (c.r) push(q, 1, 2, 0, 3, 0.04);
-    if (c.t) push(q, 0, 1, 3, 2, 0.025);
-    if (c.b) push(q, 3, 2, 0, 1, 0.025);
-    if (JSON.stringify(q) === before) break;   // schon am Bildrand
-  }
-  return q;
 }
 // Scan-Look: ungleichmässige Beleuchtung und Schatten ausgleichen, Papier weiss, Schrift dunkel
 function enhance(cv) {
@@ -854,19 +706,18 @@ function enhance(cv) {
   const sm = document.createElement('canvas'); sm.width = sw; sm.height = sh; const sx = sm.getContext('2d');
   sx.drawImage(cv, 0, 0, sw, sh);
   // Hintergrund = hellster Wert in der Umgebung (Schrift fällt weg)
-  // Hintergrund je Farbkanal (so verschwindet auch ein Gelb-/Blaustich vom Licht, farbige Schrift bleibt)
-  const sd = sx.getImageData(0, 0, sw, sh).data;
+  const sd = sx.getImageData(0, 0, sw, sh).data, L = new Float32Array(sw * sh);
+  for (let i = 0; i < sw * sh; i++) L[i] = sd[i * 4] * 0.299 + sd[i * 4 + 1] * 0.587 + sd[i * 4 + 2] * 0.114;
+  const M = new Float32Array(sw * sh);
+  for (let yy = 0; yy < sh; yy++) for (let xx = 0; xx < sw; xx++) { let m = 0; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const a = Math.min(sw - 1, Math.max(0, xx + dx)), b = Math.min(sh - 1, Math.max(0, yy + dy)); m = Math.max(m, L[b * sw + a]); } M[yy * sw + xx] = Math.max(40, m); }
   const bgc = document.createElement('canvas'); bgc.width = sw; bgc.height = sh; const bi = sx.createImageData(sw, sh);
-  for (let yy = 0; yy < sh; yy++) for (let xx = 0; xx < sw; xx++) {
-    let best = -1, bk = 0;   // hellste Stelle der Umgebung = Papier
-    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const a = Math.min(sw - 1, Math.max(0, xx + dx)), b = Math.min(sh - 1, Math.max(0, yy + dy)), k = (b * sw + a) * 4, l = sd[k] * 0.299 + sd[k + 1] * 0.587 + sd[k + 2] * 0.114; if (l > best) { best = l; bk = k; } }
-    const o = (yy * sw + xx) * 4; for (let c = 0; c < 3; c++) bi.data[o + c] = Math.max(40, sd[bk + c]); bi.data[o + 3] = 255;
-  }
+  for (let i = 0; i < sw * sh; i++) { bi.data[i * 4] = bi.data[i * 4 + 1] = bi.data[i * 4 + 2] = M[i]; bi.data[i * 4 + 3] = 255; }
   bgc.getContext('2d').putImageData(bi, 0, 0);
   const big = document.createElement('canvas'); big.width = w; big.height = h; const bx = big.getContext('2d'); bx.imageSmoothingQuality = 'high'; bx.drawImage(bgc, 0, 0, w, h);
   const bg = bx.getImageData(0, 0, w, h).data, im = x.getImageData(0, 0, w, h), d = im.data;
   for (let i = 0; i < d.length; i += 4) {
-    for (let c = 0; c < 3; c++) { let v = d[i + c] * 255 / bg[i + c]; v = (v - 40) * 255 / 200; d[i + c] = v < 0 ? 0 : v > 255 ? 255 : v; }   // Papier → weiss, Schrift kräftiger
+    const k = 255 / bg[i];
+    for (let c = 0; c < 3; c++) { let v = d[i + c] * k; v = (v - 40) * 255 / 200; d[i + c] = v < 0 ? 0 : v > 255 ? 255 : v; }   // Papier → weiss, Schrift kräftiger
   }
   x.putImageData(im, 0, 0);
 }
@@ -879,35 +730,24 @@ async function findOn(full, W, H) {
       if (r && r.success && r.corners) { const k = r.corners; q = [k.topLeft, k.topRight, k.bottomRight, k.bottomLeft].map(p => [p.x, p.y]); } } catch (e) { q = null; }
     if (!validQuad(q) || polyArea(q) < w * h * 0.12) q = null;
   }
-  // Papierfläche über «hell und farblos» (weisses Papier vs. brauner Tisch) – zuverlässiger als nur Kanten
-  const wm = whiteMap(x.getImageData(0, 0, w, h).data, w * h);
-  let pr = null; try { pr = paperRect(wm, w, h); if (pr && (polyArea(pr) < w * h * 0.12 || polyArea(pr) > w * h * 0.97)) pr = null; } catch (e) { pr = null; }
-  if (!q && window.SLimg) { q = SLimg.detectQuad(wm, w, h); if (!validQuad(q) || polyArea(q) < w * h * 0.12) q = null; }
-  // Kantenergebnis nur nehmen, wenn es zur gefundenen Papierfläche passt (sonst hat es Tisch mitgenommen)
-  if (pr && (!q || Math.abs(polyArea(q) / polyArea(pr) - 1) > 0.12)) q = pr;
+  if (!q && window.SLimg) {
+    const d = x.getImageData(0, 0, w, h).data, g = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) g[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8;
+    q = SLimg.detectQuad(g, w, h); if (!validQuad(q) || polyArea(q) < w * h * 0.12) q = null;
+  }
   return q && q.map(([a, b]) => [a / s, b / s]);
 }
 function stopCd() { if (cd) clearTimeout(cd); cd = null; }
 function pagesHint() { return pages.length === 1 ? '1 Seite – nächste Seite hinlegen oder Übernehmen' : pages.length + ' Seiten – nächste Seite hinlegen oder Übernehmen'; }
 function showPages() {
-  $s('scPages').innerHTML = ''; pages.forEach((p, n) => { const i = document.createElement('img'); i.src = p.thumb; i.alt = 'Seite ' + (n + 1); i.addEventListener('click', () => openPv(n)); $s('scPages').appendChild(i); });
+  $s('scPages').innerHTML = ''; pages.forEach(p => { const i = document.createElement('img'); i.src = p.thumb; i.alt = 'Seite'; $s('scPages').appendChild(i); });
   const has = pages.length > 0; $s('scRowPages').classList.toggle('hide', !has);
   $s('scSend').textContent = has ? 'Übernehmen (' + pages.length + ')' : 'Übernehmen';
   if (has) hint.textContent = pagesHint();
 }
-// Vorschau: gescannte Seite gross ansehen (scrollbar), daneben tippen schliesst
-let pvOpen = false;
-function openPv(n) {
-  const p = pages[n]; if (!p) return;
-  if (!p.view) p.view = p.canvas.toDataURL('image/jpeg', 0.88);
-  $s('scPvImg').src = p.view; $s('scPvCap').textContent = pages.length > 1 ? 'Seite ' + (n + 1) + ' von ' + pages.length : 'Gescannte Seite';
-  $s('scPvBox').scrollTop = 0; $s('scPv').classList.add('on'); pvOpen = true; paused = true; shown = null; drawQuad(null);
-}
-function closePv() { if (!pvOpen) return; $s('scPv').classList.remove('on'); pvOpen = false; resume(); }
-$s('scPv').addEventListener('click', e => { if (!$s('scPvBox').contains(e.target)) closePv(); });
-function resume() { if (pvOpen) return; paused = !stream; hist.length = 0; if (stream) hint.textContent = pages.length ? pagesHint() : 'Quittung ins Bild halten'; }
+function resume() { paused = !stream; hist.length = 0; if (stream) hint.textContent = pages.length ? pagesHint() : 'Quittung ins Bild halten'; }
 function finish() {
-  closePv(); stopCd(); const job = pages.map(p => p.canvas); pages = []; showPages();
+  stopCd(); const job = pages.map(p => p.canvas); pages = []; showPages();
   if (job.length && window.SL) SL.addPages(job);
   close();
 }
