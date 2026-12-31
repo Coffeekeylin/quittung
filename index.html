@@ -102,6 +102,7 @@ header.band{padding-top:calc(env(safe-area-inset-top) + clamp(20px,4vw,48px))}
 <section class="band" id="settings"><div class="wrap"><div class="card">
   <h2>Einstellungen</h2>
   <p>Die Schlüssel bleiben in deinem Google-Konto und werden nie angezeigt. Diese App gibt es nur unter dieser Adresse; auf dem iPhone über «Teilen › Zum Home-Bildschirm».</p>
+  <div class="acts" style="margin:6px 0 14px"><button class="btn" id="sReload" type="button" style="background:#2f7df6;color:#fff;border-color:#2f7df6">↻ App aktualisieren</button></div>
   <div class="row"><label class="l" for="sBexio">bexio-Zugangsschlüssel (Personal Access Token)</label><input class="i" id="sBexio" type="password" autocomplete="off"><div class="small" id="sBexioInfo"></div></div>
   <div class="row"><label class="l" for="sAI">Anthropic-API-Schlüssel</label><input class="i" id="sAI" type="password" autocomplete="off"><div class="small" id="sAIInfo"></div></div>
   <div class="acts" style="margin-bottom:18px"><button class="btn go" id="sSave">Schlüssel speichern</button><button class="btn" id="sTest">bexio-Verbindung testen</button></div>
@@ -437,6 +438,9 @@ function stLine(it){const d=it.data||{},sum=d.lines?d.lines.reduce((a,l)=>a+(Num
 window.SL={addPages(canvases){const it={id:++seq,status:'shrink',t0:performance.now(),canvases,ms:{},auto:LS.get('autosave','0')==='1'};items.unshift(it);queue.push(it);draw(it);$('empty')?.remove();pump();window.scrollTo({top:0})},
   recent(){return items.slice(0,3).map(stLine)},savedCount(){return savedN}};
 window.SLimg={detectQuad,warp,quadSize};
+$('sReload').addEventListener('click',async e=>{e.target.disabled=true;e.target.textContent='Lade neueste Version …';
+  try{if(window.caches)for(const k of await caches.keys())await caches.delete(k)}catch(x){}
+  location.replace(location.pathname+'?v='+Date.now())});
 $('scanBtn').addEventListener('click',()=>{if(!TOK()){showTok();return}window.SLscan&&SLscan.open()});
 function showTok(msg){$('tokIn').value=TOK();$('tokErr').textContent=msg||'';$('tokset').classList.add('on')}
 $('tokSave').addEventListener('click',async()=>{const t=$('tokIn').value.trim();if(!t)return;LS.set('token',t);$('tokErr').textContent='Prüfe …';
