@@ -605,7 +605,7 @@ function close() {
 }
 let stopTimer = null;
 function stopCam() { clearTimeout(stopTimer); if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null; }
-window.SLscan = { open, close, _t: { trimColor, edgeFit, noCut, edgeCut, paperRect, trimBg, refine, whiteMap, findOn } };
+window.SLscan = { open, close, _t: { woodFit, trimColor, edgeFit, noCut, edgeCut, paperRect, trimBg, refine, whiteMap, findOn } };
 window.SLdq = (g, w, h) => { const q = SLimg.detectQuad(g, w, h); return q && validQuad(q) ? q : paperRect(g, w, h); };
 
 function mapper() {
@@ -745,7 +745,7 @@ async function capture(qv, isAuto) {
     out = document.createElement('canvas'); out.width = ow; out.height = oh; out.getContext('2d').putImageData(new ImageData(px, ow, oh), 0, 0);
   }
   // Nachschneiden nur ohne geprüften Live-Rahmen (Schatten vom Handy sonst als «Tisch» weggeschnitten)
-  if (out !== full) { if (!live) { try { out = refine(out); } catch (e) {} } try { out = trimBg(out, live ? 0.04 : 0); } catch (e) {} try { out = trimColor(out); } catch (e) {} try { enhance(out); } catch (e) {} }
+  if (out !== full) { if (!live) { try { out = refine(out); } catch (e) {} } try { out = trimBg(out, live ? 0.04 : 0); } catch (e) {} try { out = woodFit(out); } catch (e) {} try { out = trimColor(out); } catch (e) {} try { enhance(out); } catch (e) {} }
   const th = document.createElement('canvas'), ts = 400 / out.height; th.width = Math.round(out.width * ts); th.height = 400; th.getContext('2d').drawImage(out, 0, 0, th.width, th.height);
   pages.push({ canvas: out, thumb: th.toDataURL('image/jpeg', 0.6), raw: full });
   shown = null; showPages(); drawQuad(null);
@@ -906,6 +906,50 @@ function enhance(cv) {
     for (let c = 0; c < 3; c++) { let v = d[i + c] * 255 / bg[i + c]; v = (v - 40) * 255 / 200; d[i + c] = v < 0 ? 0 : v > 255 ? 255 : v; }   // Papier → weiss, Schrift kräftiger
   }
   x.putImageData(im, 0, 0);
+}
+// Schräge Holzkeile am Rand: pro Seite die Kante Holz→Papier suchen, Gerade einpassen, neu entzerren.
+function woodFit(cv) {
+  const W = cv.width, H = cv.height, s = Math.min(1, 500 / Math.max(W, H)), w = Math.max(20, Math.round(W * s)), h = Math.max(20, Math.round(H * s));
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.drawImage(cv, 0, 0, w, h);
+  const d = x.getImageData(0, 0, w, h).data, Wd = new Uint8Array(w * h);
+  const cs = []; for (let y = Math.round(h * 0.3); y < h * 0.7; y += 2) for (let X = Math.round(w * 0.3); X < w * 0.7; X += 2) { const i = (y * w + X) * 4; cs.push(d[i] - d[i + 2]); }
+  cs.sort((p, q) => p - q); const thr = Math.max(40, (cs[cs.length >> 1] || 0) + 35);
+  for (let i = 0; i < w * h; i++) { const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2]; Wd[i] = (r - b > thr && r >= g) ? 1 : 0; }
+  // scan: Linie von aussen nach innen, Position der Kante (0 = kein Holz)
+  const edge = (get, n) => { let k = 0; while (k < 5 && !get(k)) k++; if (k >= 5) return 0; while (k < n && !(!get(k) && !get(k + 1) && !get(k + 2))) k++; return k >= n ? -1 : k; };
+  const lsq = P => { const n = P.length, mt = P.reduce((a, p) => a + p[0], 0) / n, mv = P.reduce((a, p) => a + p[1], 0) / n;
+    let sxy = 0, sxx = 0; for (const p of P) { sxy += (p[0] - mt) * (p[1] - mv); sxx += (p[0] - mt) ** 2; } const a = sxx ? sxy / sxx : 0; return [a, mv - a * mt]; };
+  const fit = (pts) => { // Gerade nur durch die Stellen mit sichtbarem Holz; danach so weit nach innen, dass ~90 % des Holzes weg ist
+    const pos = pts.filter(p => p[1] > 0);
+    if (pts.some(p => p[1] < 0) || pos.length < Math.max(8, pts.length * 0.12)) return null;
+    let P = pos, f = lsq(P);
+    for (let it = 0; it < 4; it++) { const Q = P.filter(p => Math.abs(p[1] - (f[0] * p[0] + f[1])) <= 3); if (Q.length < 8 || Q.length === P.length) break; P = Q; f = lsq(P); }
+    if (P.length < pos.length * 0.5) return null;
+    const res = pos.map(p => p[1] - (f[0] * p[0] + f[1])).sort((a, b) => a - b), r90 = res[Math.floor(res.length * 0.9)];
+    return [f[0], f[1] + Math.min(4, Math.max(0, r90)), 1];
+  };
+  const mxX = Math.round(w * 0.15), mxY = Math.round(h * 0.12), L = [], R = [], T = [], B = [];
+  for (let y = Math.round(h * 0.06); y < h * 0.94; y += 2) {
+    L.push([y, edge(k => Wd[y * w + k], mxX)]); R.push([y, edge(k => Wd[y * w + w - 1 - k], mxX)]);
+  }
+  for (let X = Math.round(w * 0.06); X < w * 0.94; X += 2) {
+    T.push([X, edge(k => Wd[k * w + X], mxY)]); B.push([X, edge(k => Wd[(h - 1 - k) * w + X], mxY)]);
+  }
+  const Z = [0, -1e9, 1], fl = fit(L) || Z, fr = fit(R) || Z, ft = fit(T) || Z, fb = fit(B) || Z;
+  const off = f => f === Z ? 0 : Math.max(f[1], f[0] * (f === ft || f === fb ? w : h) + f[1]);
+  if (Math.max(off(fl), off(fr), off(ft), off(fb)) < 2) return cv;
+  const ins = 1;
+  // Linien in Bildkoordinaten: links x = al*y+bl ; rechts x = w-1-(ar*y+br) ; oben y = at*x+bt ; unten y = h-1-(ab*x+bb)
+  const sideL = f => y => f === Z ? 0 : f[0] * y + f[1] + ins;
+  const lx = sideL(fl), rx0 = sideL(fr), ty = sideL(ft), by0 = sideL(fb), rx = y => w - 1 - rx0(y), by = X => h - 1 - by0(X);
+  const meet = (fx_, fy_) => { let X = 0, Y = 0; for (let i = 0; i < 20; i++) { Y = fy_(X); X = fx_(Y); } return [X, Y]; };
+  const q = [meet(lx, ty), meet(rx, ty), meet(rx, by), meet(lx, by)].map(([X, Y]) => [Math.min(W * 1.1, Math.max(-W * 0.1, X / s)), Math.min(H * 1.1, Math.max(-H * 0.1, Y / s))]);
+  if (polyArea(q) < 0.7 * W * H) return cv;
+  const full = cv.getContext('2d').getImageData(0, 0, W, H).data;
+  let [ow, oh] = SLimg.quadSize(q); ow = Math.max(1, Math.round(ow)); oh = Math.max(1, Math.round(oh));
+  const px = SLimg.warp(full, W, H, q, ow, oh);
+  const o = document.createElement('canvas'); o.width = ow; o.height = oh; o.getContext('2d').putImageData(new ImageData(px, ow, oh), 0, 0);
+  return o;
 }
 // Ränder mit Tischfarbe abschneiden: Papier und Schrift sind (fast) farblos, Holz/Tisch ist farbig.
 function trimColor(cv) {
