@@ -605,7 +605,7 @@ function close() {
 }
 let stopTimer = null;
 function stopCam() { clearTimeout(stopTimer); if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null; }
-window.SLscan = { open, close, _t: { edgeFit, noCut, edgeCut, paperRect, trimBg, refine, whiteMap, findOn } };
+window.SLscan = { open, close, _t: { trimColor, edgeFit, noCut, edgeCut, paperRect, trimBg, refine, whiteMap, findOn } };
 window.SLdq = (g, w, h) => { const q = SLimg.detectQuad(g, w, h); return q && validQuad(q) ? q : paperRect(g, w, h); };
 
 function mapper() {
@@ -745,7 +745,7 @@ async function capture(qv, isAuto) {
     out = document.createElement('canvas'); out.width = ow; out.height = oh; out.getContext('2d').putImageData(new ImageData(px, ow, oh), 0, 0);
   }
   // Nachschneiden nur ohne geprüften Live-Rahmen (Schatten vom Handy sonst als «Tisch» weggeschnitten)
-  if (out !== full) { if (!live) { try { out = refine(out); } catch (e) {} } try { out = trimBg(out, live ? 0.04 : 0); } catch (e) {} try { enhance(out); } catch (e) {} }
+  if (out !== full) { if (!live) { try { out = refine(out); } catch (e) {} } try { out = trimBg(out, live ? 0.04 : 0); } catch (e) {} try { out = trimColor(out); } catch (e) {} try { enhance(out); } catch (e) {} }
   const th = document.createElement('canvas'), ts = 400 / out.height; th.width = Math.round(out.width * ts); th.height = 400; th.getContext('2d').drawImage(out, 0, 0, th.width, th.height);
   pages.push({ canvas: out, thumb: th.toDataURL('image/jpeg', 0.6), raw: full });
   shown = null; showPages(); drawQuad(null);
@@ -906,6 +906,29 @@ function enhance(cv) {
     for (let c = 0; c < 3; c++) { let v = d[i + c] * 255 / bg[i + c]; v = (v - 40) * 255 / 200; d[i + c] = v < 0 ? 0 : v > 255 ? 255 : v; }   // Papier → weiss, Schrift kräftiger
   }
   x.putImageData(im, 0, 0);
+}
+// Ränder mit Tischfarbe abschneiden: Papier und Schrift sind (fast) farblos, Holz/Tisch ist farbig.
+function trimColor(cv) {
+  const W = cv.width, H = cv.height, s = Math.min(1, 400 / Math.max(W, H)), w = Math.max(10, Math.round(W * s)), h = Math.max(10, Math.round(H * s));
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.drawImage(cv, 0, 0, w, h);
+  const d = x.getImageData(0, 0, w, h).data, P = new Uint8Array(w * h);
+  const chr = i => Math.max(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]) - Math.min(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]);
+  const cs = []; for (let y = Math.round(h * 0.3); y < h * 0.7; y += 2) for (let X = Math.round(w * 0.3); X < w * 0.7; X += 2) cs.push(chr(y * w + X));
+  cs.sort((p, q) => p - q); const thr = Math.max(38, (cs[cs.length >> 1] || 0) + 30);
+  for (let i = 0; i < w * h; i++) P[i] = chr(i) < thr ? 1 : 0;
+  const colF = (X, y0, y1) => { let n = 0; for (let y = y0; y < y1; y++) n += P[y * w + X]; return n / Math.max(1, y1 - y0); };
+  const rowF = (Y, x0, x1) => { let n = 0; for (let X = x0; X < x1; X++) n += P[Y * w + X]; return n / Math.max(1, x1 - x0); };
+  let l = 0, r = w - 1, t = 0, b = h - 1; const mx = Math.round(w * 0.18), my = Math.round(h * 0.12), lim = 0.6;
+  for (let k = 0; k < 3; k++) {
+    while (l < mx && colF(l, t, b) < lim) l++;
+    while (w - 1 - r < mx && colF(r, t, b) < lim) r--;
+    while (t < my && rowF(t, l, r) < lim) t++;
+    while (h - 1 - b < my && rowF(b, l, r) < lim) b--;
+  }
+  if (!l && !t && r === w - 1 && b === h - 1) return cv;
+  const X0 = Math.floor(l / s), Y0 = Math.floor(t / s), X1 = Math.ceil((r + 1) / s), Y1 = Math.ceil((b + 1) / s);
+  const o = document.createElement('canvas'); o.width = Math.min(W, X1) - X0; o.height = Math.min(H, Y1) - Y0;
+  o.getContext('2d').drawImage(cv, X0, Y0, o.width, o.height, 0, 0, o.width, o.height); return o;
 }
 function fitOn(full, W, H, Q) {
   const s = 480 / Math.max(W, H), w = Math.round(W * s), h = Math.round(H * s);
